@@ -79,9 +79,71 @@ void UiListDialog::KeyHandler(wint_t p_Key)
   static wint_t keyTerminalFocusIn = UiKeyConfig::GetKey("terminal_focus_in");
   static wint_t keyTerminalFocusOut = UiKeyConfig::GetKey("terminal_focus_out");
   static wint_t keyTerminalResize = UiKeyConfig::GetKey("terminal_resize");
+  static wint_t keyMouse = UiKeyConfig::GetKeyCode("KEY_MOUSE");
 
   bool isDirty = true;
-  if (p_Key == keyTerminalResize)
+  if (p_Key == keyMouse)
+  {
+    MEVENT mevent;
+    if (getmouse(&mevent) != OK) return;
+
+    const bool isLeft = (mevent.bstate & (BUTTON1_PRESSED | BUTTON1_CLICKED | BUTTON1_DOUBLE_CLICKED)) != 0;
+    const bool isWheelUp = (mevent.bstate & BUTTON4_PRESSED) != 0;
+#ifdef BUTTON5_PRESSED
+    const bool isWheelDown = (mevent.bstate & BUTTON5_PRESSED) != 0;
+#else
+    const bool isWheelDown = false;
+#endif
+
+    if (isWheelUp)
+    {
+      m_Index -= 3;
+    }
+    else if (isWheelDown)
+    {
+      m_Index += 3;
+    }
+    else if (isLeft)
+    {
+      std::string helpFunc = m_Model->GetHelpFuncAt(mevent.x, mevent.y);
+      if (!helpFunc.empty())
+      {
+        int mapped = UiKeyConfig::GetKey(helpFunc);
+        if (mapped > 0)
+        {
+          KeyHandler(static_cast<wint_t>(mapped));
+        }
+        return;
+      }
+
+      if ((mevent.x >= m_X) && (mevent.x < (m_X + m_W)) &&
+          (mevent.y >= m_Y) && (mevent.y < (m_Y + m_H)))
+      {
+        int offset = NumUtil::Bound(0, (m_Index - (m_H / 2)), std::max(0, ((int)m_Items.size() - m_H)));
+        int clickedIdx = offset + (mevent.y - m_Y);
+        if ((clickedIdx >= 0) && (clickedIdx < (int)m_Items.size()))
+        {
+          m_Index = clickedIdx;
+          OnSelect();
+        }
+      }
+      else if ((mevent.x < (m_X - 2)) || (mevent.x >= (m_X + m_W + 2)) ||
+               (mevent.y < (m_Y - 1)) || (mevent.y >= (m_Y + m_H + 1)))
+      {
+        m_Result = false;
+        m_Running = false;
+      }
+      else
+      {
+        isDirty = false;
+      }
+    }
+    else
+    {
+      isDirty = false;
+    }
+  }
+  else if (p_Key == keyTerminalResize)
   {
     Cleanup();
     m_Model->SetHelpOffset(0);

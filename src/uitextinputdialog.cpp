@@ -56,9 +56,45 @@ void UiTextInputDialog::KeyHandler(wint_t p_Key)
   static wint_t keyTerminalFocusIn = UiKeyConfig::GetKey("terminal_focus_in");
   static wint_t keyTerminalFocusOut = UiKeyConfig::GetKey("terminal_focus_out");
   static wint_t keyTerminalResize = UiKeyConfig::GetKey("terminal_resize");
+  static wint_t keyMouse = UiKeyConfig::GetKeyCode("KEY_MOUSE");
 
   bool isDirty = true;
-  if (p_Key == keyTerminalResize)
+  if (p_Key == keyMouse)
+  {
+    MEVENT mevent;
+    if (getmouse(&mevent) != OK) return;
+
+    const bool isLeft = (mevent.bstate & (BUTTON1_PRESSED | BUTTON1_CLICKED | BUTTON1_DOUBLE_CLICKED)) != 0;
+    if (isLeft)
+    {
+      std::string helpFunc = m_Model->GetHelpFuncAt(mevent.x, mevent.y);
+      if (!helpFunc.empty())
+      {
+        int mapped = UiKeyConfig::GetKey(helpFunc);
+        if (mapped > 0)
+        {
+          KeyHandler(static_cast<wint_t>(mapped));
+        }
+        return;
+      }
+
+      if ((mevent.x < (m_X - 2)) || (mevent.x >= (m_X + m_W + 2)) ||
+          (mevent.y < (m_Y - 1)) || (mevent.y >= (m_Y + m_H + 1)))
+      {
+        m_Result = false;
+        m_Running = false;
+      }
+      else
+      {
+        isDirty = false;
+      }
+    }
+    else
+    {
+      isDirty = false;
+    }
+  }
+  else if (p_Key == keyTerminalResize)
   {
     Cleanup();
     m_Model->SetHelpOffset(0);

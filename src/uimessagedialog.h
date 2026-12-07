@@ -28,4 +28,9 @@ protected:
   bool m_Running = true;
   bool m_Result = false;
   std::string m_Message;
+  int m_BtnY = -1;
+  int m_OkXStart = -1;
+  int m_OkXEnd = -1;
+  int m_CancelXStart = -1;
+  int m_CancelXEnd = -1;
 };

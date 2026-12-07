@@ -54,9 +54,63 @@ void UiMessageDialog::KeyHandler(wint_t p_Key)
   static wint_t keyTerminalFocusIn = UiKeyConfig::GetKey("terminal_focus_in");
   static wint_t keyTerminalFocusOut = UiKeyConfig::GetKey("terminal_focus_out");
   static wint_t keyTerminalResize = UiKeyConfig::GetKey("terminal_resize");
+  static wint_t keyMouse = UiKeyConfig::GetKeyCode("KEY_MOUSE");
 
   bool isDirty = true;
-  if (p_Key == keyTerminalResize)
+  if (p_Key == keyMouse)
+  {
+    MEVENT mevent;
+    if (getmouse(&mevent) != OK) return;
+
+    const bool isLeft = (mevent.bstate & (BUTTON1_PRESSED | BUTTON1_CLICKED | BUTTON1_DOUBLE_CLICKED)) != 0;
+    if (isLeft)
+    {
+      std::string helpFunc = m_Model->GetHelpFuncAt(mevent.x, mevent.y);
+      if (!helpFunc.empty())
+      {
+        int mapped = UiKeyConfig::GetKey(helpFunc);
+        if (mapped > 0)
+        {
+          KeyHandler(static_cast<wint_t>(mapped));
+        }
+        return;
+      }
+
+      if ((m_BtnY >= 0) && (mevent.y == (m_Y + m_BtnY)))
+      {
+        int relX = mevent.x - m_X;
+        if ((relX >= m_OkXStart) && (relX < m_OkXEnd))
+        {
+          m_Result = true;
+          m_Running = false;
+        }
+        else if ((relX >= m_CancelXStart) && (relX < m_CancelXEnd))
+        {
+          m_Result = false;
+          m_Running = false;
+        }
+        else
+        {
+          isDirty = false;
+        }
+      }
+      else if ((mevent.x < (m_X - 2)) || (mevent.x >= (m_X + m_W + 2)) ||
+               (mevent.y < (m_Y - 1)) || (mevent.y >= (m_Y + m_H + 1)))
+      {
+        m_Result = false;
+        m_Running = false;
+      }
+      else
+      {
+        isDirty = false;
+      }
+    }
+    else
+    {
+      isDirty = false;
+    }
+  }
+  else if (p_Key == keyTerminalResize)
   {
     Cleanup();
     m_Model->SetHelpOffset(0);
@@ -117,12 +171,36 @@ void UiMessageDialog::Draw()
   std::vector<std::wstring> wlines;
   wlines = StrUtil::WordWrap(StrUtil::ToWString(m_Message), m_W, false, false, false, 2);
 
-  for (int i = 0; i < std::min(m_H - 1, (int)wlines.size()); ++i)
+  for (int i = 0; i < std::min(m_H - 2, (int)wlines.size()); ++i)
   {
     const std::wstring& wdisp = wlines.at(i);
     int w = std::min((int)wdisp.size(), m_W);
     int x = std::max(0, ((m_W - w) / 2));
     mvwaddnwstr(m_Win, i + 1, x, wdisp.c_str(), w);
+  }
+
+  m_BtnY = -1;
+  if (m_H >= 2)
+  {
+    const std::wstring okBtn = L"[ OK ]";
+    const std::wstring cancelBtn = L"[ Cancelar ]";
+    const int okW = StrUtil::WStringWidth(okBtn);
+    const int cancelW = StrUtil::WStringWidth(cancelBtn);
+    const int gap = 3;
+    const int totalW = okW + gap + cancelW;
+    if (m_W >= totalW)
+    {
+      m_BtnY = m_H - 1;
+      m_OkXStart = (m_W - totalW) / 2;
+      m_OkXEnd = m_OkXStart + okW;
+      m_CancelXStart = m_OkXEnd + gap;
+      m_CancelXEnd = m_CancelXStart + cancelW;
+
+      wattron(m_Win, A_BOLD);
+      mvwaddnwstr(m_Win, m_BtnY, m_OkXStart, okBtn.c_str(), okBtn.size());
+      wattroff(m_Win, A_BOLD);
+      mvwaddnwstr(m_Win, m_BtnY, m_CancelXStart, cancelBtn.c_str(), cancelBtn.size());
+    }
   }
 
   wattroff(m_Win, attribute | colorPair);
