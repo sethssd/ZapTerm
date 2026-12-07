@@ -1,0 +1,127 @@
+Base-Commit: 0915c775cf8244df19fb68d64fc8895639a0dce1
+Base-Branch: 
+diff --git a/pkg/signalmeow/events/message.go b/pkg/signalmeow/events/message.go
+index fdc82f0..66e4e1a 100644
+--- a/pkg/signalmeow/events/message.go
++++ b/pkg/signalmeow/events/message.go
+@@ -41,6 +41,9 @@ func (*MessageRequestResponse) isSignalEvent() {}
+ func (*QueueEmpty) isSignalEvent()             {}
+ func (*LoggedOut) isSignalEvent()              {}
+ func (*IdentityChange) isSignalEvent()         {}
++func (*PinnedConversationsChanged) isSignalEvent() {}
++func (*ChatMuteChanged) isSignalEvent()            {}
++func (*ChatArchivedChanged) isSignalEvent()        {}
+ 
+ type MessageInfo struct {
+ 	Sender uuid.UUID
+@@ -113,3 +116,17 @@ type LoggedOut struct{ Error error }
+ type IdentityChange struct {
+ 	ServiceID libsignalgo.ServiceID
+ }
++
++type PinnedConversationsChanged struct {
++	PinnedConversations []*signalpb.AccountRecord_PinnedConversation
++}
++
++type ChatMuteChanged struct {
++	ChatID              string
++	MutedUntilTimestamp uint64
++}
++
++type ChatArchivedChanged struct {
++	ChatID   string
++	Archived bool
++}
+diff --git a/pkg/signalmeow/storageservice.go b/pkg/signalmeow/storageservice.go
+index cfc2951..5c3f472 100644
+--- a/pkg/signalmeow/storageservice.go
++++ b/pkg/signalmeow/storageservice.go
+@@ -78,6 +78,12 @@ func (cli *Client) processStorageInTxn(ctx context.Context, update *StorageUpdat
+ 			log.Trace().Any("contact_record", data.Contact).Msg("Handling contact record")
+ 			aci, _ := ParseStringOrBinaryUUID(data.Contact.Aci, data.Contact.AciBinary)
+ 			pni, _ := ParseStringOrBinaryUUID(data.Contact.Pni, data.Contact.PniBinary)
++			if aci == uuid.Nil && len(data.Contact.GetAciBinary()) == 16 {
++				aci, _ = uuid.FromBytes(data.Contact.GetAciBinary())
++			}
++			if pni == uuid.Nil && len(data.Contact.GetPniBinary()) == 16 {
++				pni, _ = uuid.FromBytes(data.Contact.GetPniBinary())
++			}
+ 			if aci == uuid.Nil && pni == uuid.Nil {
+ 				log.Warn().
+ 					Str("raw_aci", data.Contact.Aci).
+@@ -133,6 +139,16 @@ func (cli *Client) processStorageInTxn(ctx context.Context, update *StorageUpdat
+ 			if topLevelChanged {
+ 				changedContacts = append(changedContacts, recipient)
+ 			}
++			if aci != uuid.Nil {
++				go cli.handleEvent(&events.ChatMuteChanged{
++					ChatID:              aci.String(),
++					MutedUntilTimestamp: data.Contact.GetMutedUntilTimestamp(),
++				})
++				go cli.handleEvent(&events.ChatArchivedChanged{
++					ChatID:   aci.String(),
++					Archived: data.Contact.GetArchived(),
++				})
++			}
+ 		case *signalpb.StorageRecord_GroupV2:
+ 			if len(data.GroupV2.MasterKey) != libsignalgo.GroupMasterKeyLength {
+ 				log.Warn().Msg("Invalid group master key length")
+@@ -144,6 +160,14 @@ func (cli *Client) processStorageInTxn(ctx context.Context, update *StorageUpdat
+ 				return fmt.Errorf("failed to store group master key for %s: %w", groupID, err)
+ 			}
+ 			log.Debug().Stringer("group_id", groupID).Msg("Stored group master key from storage service")
++			go cli.handleEvent(&events.ChatMuteChanged{
++				ChatID:              string(groupID),
++				MutedUntilTimestamp: data.GroupV2.GetMutedUntilTimestamp(),
++			})
++			go cli.handleEvent(&events.ChatArchivedChanged{
++				ChatID:   string(groupID),
++				Archived: data.GroupV2.GetArchived(),
++			})
+ 		case *signalpb.StorageRecord_Account:
+ 			log.Trace().Any("account_record", data.Account).Msg("Found account record")
+ 			cli.Store.AccountRecord = data.Account
+@@ -158,6 +182,9 @@ func (cli *Client) processStorageInTxn(ctx context.Context, update *StorageUpdat
+ 				return fmt.Errorf("failed to save device after receiving account record: %w", err)
+ 			}
+ 			log.Debug().Msg("Saved device after receiving account record")
++			go cli.handleEvent(&events.PinnedConversationsChanged{
++				PinnedConversations: data.Account.GetPinnedConversations(),
++			})
+ 		case *signalpb.StorageRecord_GroupV1, *signalpb.StorageRecord_StoryDistributionList:
+ 			// irrelevant data
+ 		default:
+diff --git a/pkg/signalmeow/store/backup_store.go b/pkg/signalmeow/store/backup_store.go
+index e99b110..78f9ecb 100644
+--- a/pkg/signalmeow/store/backup_store.go
++++ b/pkg/signalmeow/store/backup_store.go
+@@ -55,6 +55,7 @@ type BackupStore interface {
+ 	GetBackupChats(ctx context.Context) ([]*BackupChat, error)
+ 	GetBackupChatItems(ctx context.Context, chatID uint64, anchor time.Time, forward bool, limit int) ([]*backuppb.ChatItem, error)
+ 	DeleteBackupChat(ctx context.Context, chatID uint64) error
++	DeleteBackupChatItem(ctx context.Context, chatID uint64, messageID uint64) error
+ 	DeleteBackupChatItems(ctx context.Context, chatID uint64, minTime time.Time) error
+ }
+ 
+@@ -109,6 +110,9 @@ const (
+ 	deleteBackupChatQuery = `
+ 		DELETE FROM signalmeow_backup_chat WHERE account_id=$1 AND chat_id=$2
+ 	`
++	deleteBackupChatItemQuery = `
++		DELETE FROM signalmeow_backup_message WHERE account_id=$1 AND chat_id=$2 AND message_id=$3
++	`
+ 	deleteBackupChatItemsQuery = `
+ 		DELETE FROM signalmeow_backup_message WHERE account_id=$1 AND chat_id=$2 AND message_id >= $3
+ 	`
+@@ -330,6 +334,11 @@ func (s *sqlStore) DeleteBackupChatItems(ctx context.Context, chatID uint64, min
+ 	return err
+ }
+ 
++func (s *sqlStore) DeleteBackupChatItem(ctx context.Context, chatID uint64, messageID uint64) error {
++	_, err := s.db.Exec(ctx, deleteBackupChatItemQuery, s.AccountID, chatID, messageID)
++	return err
++}
++
+ func (s *sqlStore) DeleteBackupChat(ctx context.Context, chatID uint64) error {
+ 	_, err := s.db.Exec(ctx, deleteBackupChatQuery, s.AccountID, chatID)
+ 	return err
