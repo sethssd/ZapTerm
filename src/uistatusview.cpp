@@ -90,8 +90,78 @@ void UiStatusView::Draw()
     wstatus = StrUtil::TrimPadWString(wstatus, m_W);
   }
 
-  mvwaddnwstr(m_Win, 0, 0, wstatus.c_str(), wstatus.size());
+  m_Buttons.clear();
+  struct BtnDef { std::wstring label; std::string action; bool primary; };
+  std::vector<BtnDef> btnDefs;
+  if (m_Model->GetEditMessageActiveLocked())
+  {
+    btnDefs.push_back({ L"[Cancelar]", "cancel", false });
+    btnDefs.push_back({ L"[Salvar]", "send_msg", true });
+  }
+  else if (m_Model->GetSelectMessageActiveLocked())
+  {
+    btnDefs.push_back({ L"[Desmarcar]", "deselect_msg", false });
+    btnDefs.push_back({ L"[Emoji]", "select_emoji", false });
+    btnDefs.push_back({ L"[Anexo]", "transfer", false });
+    btnDefs.push_back({ L"[Responder]", "send_msg", true });
+  }
+  else
+  {
+    btnDefs.push_back({ L"[Emoji]", "select_emoji", false });
+    btnDefs.push_back({ L"[Anexo]", "transfer", false });
+    btnDefs.push_back({ L"[Enviar]", "send_msg", true });
+  }
+
+  int totalBtnW = 1; // trailing space
+  for (size_t i = 0; i < btnDefs.size(); ++i)
+  {
+    totalBtnW += StrUtil::WStringWidth(btnDefs[i].label) + 1;
+  }
+
+  if (m_W > totalBtnW + 8)
+  {
+    const int leftW = m_W - totalBtnW;
+    std::wstring leftStatus = StrUtil::TrimPadWString(wstatus, leftW);
+    mvwaddnwstr(m_Win, 0, 0, leftStatus.c_str(), leftStatus.size());
+
+    int curX = leftW;
+    for (const auto& btn : btnDefs)
+    {
+      curX += 1; // leading space before button
+      int bw = StrUtil::WStringWidth(btn.label);
+      if (btn.primary)
+      {
+        wattron(m_Win, A_BOLD);
+      }
+      mvwaddnwstr(m_Win, 0, curX, btn.label.c_str(), btn.label.size());
+      if (btn.primary)
+      {
+        wattroff(m_Win, A_BOLD);
+      }
+      m_Buttons.push_back({ curX, curX + bw, btn.action });
+      curX += bw;
+    }
+  }
+  else
+  {
+    mvwaddnwstr(m_Win, 0, 0, wstatus.c_str(), wstatus.size());
+  }
 
   wattroff(m_Win, attribute | colorPair);
   wrefresh(m_Win);
+}
+
+std::string UiStatusView::GetActionAtX(int p_X) const
+{
+  if (!m_Enabled) return "";
+
+  for (const auto& btn : m_Buttons)
+  {
+    if ((p_X >= btn.xStart) && (p_X < btn.xEnd))
+    {
+      return btn.action;
+    }
+  }
+
+  return "";
 }

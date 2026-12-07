@@ -27,16 +27,16 @@ void UiHelpView::Draw()
 
   curs_set(0);
 
-  static std::wstring otherHelpItem = []()
+  static HelpItemDef otherHelpItem = []()
   {
-    std::vector<std::wstring> helpItems;
+    std::vector<HelpItemDef> helpItems;
     AppendHelpItem("other_commands_help", "OtherCmd", helpItems);
-    return !helpItems.empty() ? L" | " + helpItems.at(0) : std::wstring();
+    return !helpItems.empty() ? helpItems.at(0) : HelpItemDef();
   }();
 
-  static std::vector<std::wstring> listDialogHelpItems = []()
+  static std::vector<HelpItemDef> listDialogHelpItems = []()
   {
-    std::vector<std::wstring> helpItems;
+    std::vector<HelpItemDef> helpItems;
     AppendHelpItem("ok", "Select", helpItems);
     AppendHelpItem("cancel", "Cancel", helpItems);
     AppendHelpItem("abc", "AddFiltr", helpItems);
@@ -44,9 +44,9 @@ void UiHelpView::Draw()
     return helpItems;
   }();
 
-  static std::vector<std::wstring> fileListDialogHelpItems = []()
+  static std::vector<HelpItemDef> fileListDialogHelpItems = []()
   {
-    std::vector<std::wstring> helpItems;
+    std::vector<HelpItemDef> helpItems;
     AppendHelpItem("ok", "Select", helpItems);
     AppendHelpItem("cancel", "Cancel", helpItems);
     AppendHelpItem("abc", "AddFiltr", helpItems);
@@ -55,40 +55,40 @@ void UiHelpView::Draw()
     return helpItems;
   }();
 
-  static std::vector<std::wstring> messageDialogHelpItems = []()
+  static std::vector<HelpItemDef> messageDialogHelpItems = []()
   {
-    std::vector<std::wstring> helpItems;
+    std::vector<HelpItemDef> helpItems;
     AppendHelpItem("ok", "OK", helpItems);
     AppendHelpItem("cancel", "Cancel", helpItems);
     return helpItems;
   }();
 
-  static std::vector<std::wstring> editMessageHelpItems = []()
+  static std::vector<HelpItemDef> editMessageHelpItems = []()
   {
-    std::vector<std::wstring> helpItems;
+    std::vector<HelpItemDef> helpItems;
     AppendHelpItem("send_msg", "Save", helpItems);
     AppendHelpItem("cancel", "Cancel", helpItems);
     return helpItems;
   }();
 
-  static std::vector<std::wstring> mainPreHelpItems = []()
+  static std::vector<HelpItemDef> mainPreHelpItems = []()
   {
-    std::vector<std::wstring> helpItems;
+    std::vector<HelpItemDef> helpItems;
     AppendHelpItem("send_msg", "SendMsg", helpItems);
     AppendHelpItem("next_chat", "NextChat", helpItems);
     AppendHelpItem("unread_chat", "JumpUnrd", helpItems);
 
-    AppendHelpItem("quit", "Quit", helpItems);
     AppendHelpItem("select_emoji", "AddEmoji", helpItems);
     AppendHelpItem("goto_chat", "GotoChat", helpItems);
     AppendHelpItem("transfer", "SendFile", helpItems);
+    AppendHelpItem("quit", "Quit", helpItems);
 
     return helpItems;
   }();
 
-  static std::vector<std::wstring> mainPostHelpItems = []()
+  static std::vector<HelpItemDef> mainPostHelpItems = []()
   {
-    std::vector<std::wstring> helpItems;
+    std::vector<HelpItemDef> helpItems;
     AppendHelpItem("ext_edit", "ExtEdit", helpItems);
     AppendHelpItem("ext_call", "ExtCall", helpItems);
     AppendHelpItem("find", "Find", helpItems);
@@ -112,32 +112,31 @@ void UiHelpView::Draw()
     return helpItems;
   }();
 
-  static std::vector<std::wstring> mainSelectHelpItems = []()
+  static std::vector<HelpItemDef> mainSelectHelpItems = []()
   {
-    std::vector<std::wstring> helpItems;
-    helpItems.insert(std::end(helpItems), std::begin(mainPreHelpItems), std::end(mainPreHelpItems));
-
-    AppendHelpItem("up", "PrevMsg", helpItems);
-    AppendHelpItem("down", "NextMsg", helpItems);
-
-    AppendHelpItem("delete_msg", "DelMsg", helpItems);
-    AppendHelpItem("edit_msg", "EditMsg", helpItems);
+    std::vector<HelpItemDef> helpItems;
+    AppendHelpItem("send_msg", "Reply", helpItems);
+    AppendHelpItem("react", "React", helpItems);
     AppendHelpItem("open", "OpenFile", helpItems);
     AppendHelpItem("save", "SaveFile", helpItems);
     AppendHelpItem("open_link", "OpenLink", helpItems);
-
-    AppendHelpItem("jump_quoted", "JumpQuoted", helpItems);
-    AppendHelpItem("react", "AddReact", helpItems);
-    AppendHelpItem("open_msg", "ExtView", helpItems);
+    AppendHelpItem("edit_msg", "EditMsg", helpItems);
+    AppendHelpItem("delete_msg", "DelMsg", helpItems);
     AppendHelpItem("forward_msg", "FwdMsg", helpItems);
+    AppendHelpItem("copy", "Copy", helpItems);
+    AppendHelpItem("jump_quoted", "JumpQuoted", helpItems);
+    AppendHelpItem("open_msg", "ExtView", helpItems);
+    AppendHelpItem("up", "PrevMsg", helpItems);
+    AppendHelpItem("down", "NextMsg", helpItems);
 
+    helpItems.insert(std::end(helpItems), std::begin(mainPreHelpItems), std::end(mainPreHelpItems));
     helpItems.insert(std::end(helpItems), std::begin(mainPostHelpItems), std::end(mainPostHelpItems));
     return helpItems;
   }();
 
-  static std::vector<std::wstring> mainDefaultHelpItems = []()
+  static std::vector<HelpItemDef> mainDefaultHelpItems = []()
   {
-    std::vector<std::wstring> helpItems;
+    std::vector<HelpItemDef> helpItems;
     helpItems.insert(std::end(helpItems), std::begin(mainPreHelpItems), std::end(mainPreHelpItems));
 
     AppendHelpItem("up", "SelectMsg", helpItems);
@@ -149,12 +148,12 @@ void UiHelpView::Draw()
     return helpItems;
   }();
 
-  static std::vector<std::wstring> listDialogHelpViews;
-  static std::vector<std::wstring> fileListDialogHelpViews;
-  static std::vector<std::wstring> messageDialogHelpViews;
-  static std::vector<std::wstring> editMessageHelpViews;
-  static std::vector<std::wstring> selectHelpViews;
-  static std::vector<std::wstring> defaultHelpViews;
+  static std::vector<HelpPage> listDialogHelpViews;
+  static std::vector<HelpPage> fileListDialogHelpViews;
+  static std::vector<HelpPage> messageDialogHelpViews;
+  static std::vector<HelpPage> editMessageHelpViews;
+  static std::vector<HelpPage> selectHelpViews;
+  static std::vector<HelpPage> defaultHelpViews;
 
   static int prevW = 0;
   if (m_W != prevW)
@@ -177,76 +176,136 @@ void UiHelpView::Draw()
   wbkgd(m_Win, attribute | colorPair | ' ');
   wattron(m_Win, attribute | colorPair);
 
-  std::wstring wstr;
+  const HelpPage* page = nullptr;
   if (m_Model->GetFileListDialogActiveLocked())
   {
-    wstr = fileListDialogHelpViews.at(m_Model->GetHelpOffsetLocked() % fileListDialogHelpViews.size());
+    page = &fileListDialogHelpViews.at(m_Model->GetHelpOffsetLocked() % fileListDialogHelpViews.size());
   }
   else if (m_Model->GetListDialogActiveLocked())
   {
-    wstr = listDialogHelpViews.at(m_Model->GetHelpOffsetLocked() % listDialogHelpViews.size());
+    page = &listDialogHelpViews.at(m_Model->GetHelpOffsetLocked() % listDialogHelpViews.size());
   }
   else if (m_Model->GetMessageDialogActiveLocked())
   {
-    wstr = messageDialogHelpViews.at(m_Model->GetHelpOffsetLocked() % messageDialogHelpViews.size());
+    page = &messageDialogHelpViews.at(m_Model->GetHelpOffsetLocked() % messageDialogHelpViews.size());
   }
   else if (m_Model->GetEditMessageActiveLocked())
   {
-    wstr = editMessageHelpViews.at(m_Model->GetHelpOffsetLocked() % editMessageHelpViews.size());
+    page = &editMessageHelpViews.at(m_Model->GetHelpOffsetLocked() % editMessageHelpViews.size());
   }
   else if (m_Model->GetSelectMessageActiveLocked())
   {
-    wstr = selectHelpViews.at(m_Model->GetHelpOffsetLocked() % selectHelpViews.size());
+    page = &selectHelpViews.at(m_Model->GetHelpOffsetLocked() % selectHelpViews.size());
   }
   else
   {
-    wstr = defaultHelpViews.at(m_Model->GetHelpOffsetLocked() % defaultHelpViews.size());
+    page = &defaultHelpViews.at(m_Model->GetHelpOffsetLocked() % defaultHelpViews.size());
   }
 
-  wstr = L" " + wstr + std::wstring(std::max(m_W - (int)wstr.size(), 0), L' ');
+  m_ActiveTargets = page->targets;
+  std::wstring wstr = L" " + page->text;
+  wstr += std::wstring(std::max(m_W - (int)wstr.size(), 0), L' ');
   mvwaddnwstr(m_Win, 0, 0, wstr.c_str(), std::min((int)wstr.size(), m_W));
 
   wattroff(m_Win, attribute | colorPair);
   wrefresh(m_Win);
 }
 
-std::vector<std::wstring> UiHelpView::GetHelpViews(const int p_MaxW, const std::vector<std::wstring>& p_HelpItems,
-                                                   const std::wstring& p_OtherHelpItem)
+std::string UiHelpView::GetFuncAtX(int p_X) const
 {
-  std::vector<std::wstring> helpViews;
-  std::wstring helpView = StrUtil::Join(p_HelpItems, L" | ");
-  if (StrUtil::WStringWidth(helpView) <= p_MaxW)
+  if (!m_Enabled) return "";
+
+  for (const auto& target : m_ActiveTargets)
   {
-    helpViews.push_back(helpView);
+    if ((p_X >= target.xStart) && (p_X < target.xEnd))
+    {
+      return target.func;
+    }
+  }
+
+  return "";
+}
+
+std::vector<UiHelpView::HelpPage> UiHelpView::GetHelpViews(const int p_MaxW,
+                                                           const std::vector<HelpItemDef>& p_HelpItems,
+                                                           const HelpItemDef& p_OtherHelpItem)
+{
+  const std::wstring sep = L" | ";
+  const int sepW = StrUtil::WStringWidth(sep);
+  const std::wstring otherSuffix = !p_OtherHelpItem.label.empty() ? (sep + p_OtherHelpItem.label) : std::wstring();
+  const int otherSuffixW = StrUtil::WStringWidth(otherSuffix);
+  const int otherItemW = StrUtil::WStringWidth(p_OtherHelpItem.label);
+
+  auto buildPage = [&](const std::vector<HelpItemDef>& p_Items, bool p_AppendOther)
+  {
+    HelpPage page;
+    int curX = 1; // leading space in Draw()
+    for (size_t i = 0; i < p_Items.size(); ++i)
+    {
+      if (i > 0)
+      {
+        page.text += sep;
+        curX += sepW;
+      }
+
+      const int w = StrUtil::WStringWidth(p_Items.at(i).label);
+      page.text += p_Items.at(i).label;
+      if (!p_Items.at(i).func.empty() && (p_Items.at(i).func != "abc"))
+      {
+        page.targets.push_back({ curX, curX + w, p_Items.at(i).func });
+      }
+      curX += w;
+    }
+
+    if (p_AppendOther && !p_OtherHelpItem.label.empty())
+    {
+      page.text += sep;
+      curX += sepW;
+      page.text += p_OtherHelpItem.label;
+      page.targets.push_back({ curX, curX + otherItemW, p_OtherHelpItem.func });
+    }
+
+    return page;
+  };
+
+  std::vector<HelpPage> helpViews;
+  HelpPage fullPage = buildPage(p_HelpItems, false);
+  if (StrUtil::WStringWidth(fullPage.text) <= p_MaxW)
+  {
+    helpViews.push_back(fullPage);
   }
   else
   {
-    helpView.clear();
+    std::vector<HelpItemDef> curItems;
+    int curWidth = 0;
     for (int i = 0; i < (int)p_HelpItems.size(); ++i)
     {
-      if (helpView.empty())
+      const int itemW = StrUtil::WStringWidth(p_HelpItems.at(i).label);
+      if (curItems.empty())
       {
-        helpView = p_HelpItems.at(i);
+        curItems.push_back(p_HelpItems.at(i));
+        curWidth = itemW;
       }
       else
       {
-        if (StrUtil::WStringWidth(helpView + L" | " + p_HelpItems.at(i) + p_OtherHelpItem) < p_MaxW)
+        if ((curWidth + sepW + itemW + otherSuffixW) < p_MaxW)
         {
-          helpView += L" | " + p_HelpItems.at(i);
+          curItems.push_back(p_HelpItems.at(i));
+          curWidth += sepW + itemW;
         }
         else
         {
-          helpView += p_OtherHelpItem;
-          helpViews.push_back(helpView);
-          helpView = p_HelpItems.at(i);
+          helpViews.push_back(buildPage(curItems, true));
+          curItems.clear();
+          curItems.push_back(p_HelpItems.at(i));
+          curWidth = itemW;
         }
       }
     }
 
-    if (!helpView.empty())
+    if (!curItems.empty())
     {
-      helpView += p_OtherHelpItem;
-      helpViews.push_back(helpView);
+      helpViews.push_back(buildPage(curItems, true));
     }
   }
 
@@ -254,13 +313,13 @@ std::vector<std::wstring> UiHelpView::GetHelpViews(const int p_MaxW, const std::
 }
 
 void UiHelpView::AppendHelpItem(const std::string& p_Func, const std::string& p_Desc,
-                                std::vector<std::wstring>& p_HelpItems)
+                                std::vector<HelpItemDef>& p_HelpItems)
 {
   const std::string keyDisplay = GetKeyDisplay(p_Func);
   if (!keyDisplay.empty())
   {
     const std::string helpItem = keyDisplay + " " + p_Desc;
-    p_HelpItems.push_back(StrUtil::ToWString(helpItem));
+    p_HelpItems.push_back({ p_Func, StrUtil::ToWString(helpItem) });
   }
 }
 

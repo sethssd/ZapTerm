@@ -71,6 +71,7 @@ void UiListView::Draw()
   werase(m_PaddedWin);
   wbkgd(m_PaddedWin, attribute | colorPair | ' ');
   wattron(m_PaddedWin, attribute | colorPair);
+  m_RowChatIndices.assign(std::max(m_PaddedH, 0), -1);
 
   if (!names.empty())
   {
@@ -87,6 +88,10 @@ void UiListView::Draw()
       }
 
       int y = i - offset;
+      if ((y >= 0) && (y < (int)m_RowChatIndices.size()))
+      {
+        m_RowChatIndices[y] = i;
+      }
       std::string name = names[i];
       if (!emojiEnabled)
       {
@@ -122,4 +127,17 @@ void UiListView::Draw()
 
   wattroff(m_PaddedWin, attribute | colorPair);
   wrefresh(m_PaddedWin);
+}
+
+int UiListView::GetChatIndexAtY(int p_ScreenY) const
+{
+  if (!m_Enabled) return -1;
+
+  int row = p_ScreenY - (m_Y + 1);
+  if ((row >= 0) && (row < (int)m_RowChatIndices.size()))
+  {
+    return m_RowChatIndices[row];
+  }
+
+  return -1;
 }

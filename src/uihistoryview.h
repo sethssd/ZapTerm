@@ -8,17 +8,26 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "uiviewbase.h"
 
 class UiHistoryView : public UiViewBase
 {
 public:
+  struct HistoryRowHit
+  {
+    int msgOffset = -1;
+    bool isAttachment = false;
+    bool isLink = false;
+  };
+
   UiHistoryView(const UiViewParams& p_Params);
   virtual ~UiHistoryView();
 
   virtual void Draw();
   int GetHistoryShowCount();
+  bool GetHitAtY(int p_ScreenY, int& p_MsgOffset, bool& p_IsAttachment, bool& p_IsLink) const;
 
 private:
   std::string GetTimeString(int64_t p_TimeSent);
@@ -28,4 +37,5 @@ private:
   int m_PaddedH = 0;
   int m_PaddedW = 0;
   int m_HistoryShowCount = 0;
+  std::vector<HistoryRowHit> m_RowHits;
 };

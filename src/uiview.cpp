@@ -235,3 +235,64 @@ void UiView::IncreaseListWidth()
     ++m_ListWidth;
   }
 }
+
+std::string UiView::GetHelpFuncAt(int p_X, int p_Y)
+{
+  if (!m_UiHelpView || !m_HelpEnabled) return "";
+  if ((p_Y >= m_UiHelpView->Y()) && (p_Y < (m_UiHelpView->Y() + m_UiHelpView->H())) &&
+      (p_X >= m_UiHelpView->X()) && (p_X < (m_UiHelpView->X() + m_UiHelpView->W())))
+  {
+    return m_UiHelpView->GetFuncAtX(p_X - m_UiHelpView->X());
+  }
+  return "";
+}
+
+std::string UiView::GetStatusActionAt(int p_X, int p_Y)
+{
+  if (!m_UiStatusView || !m_StatusEnabled) return "";
+  if ((p_Y >= m_UiStatusView->Y()) && (p_Y < (m_UiStatusView->Y() + m_UiStatusView->H())) &&
+      (p_X >= m_UiStatusView->X()) && (p_X < (m_UiStatusView->X() + m_UiStatusView->W())))
+  {
+    return m_UiStatusView->GetActionAtX(p_X - m_UiStatusView->X());
+  }
+  return "";
+}
+
+bool UiView::IsInListView(int p_X, int p_Y)
+{
+  if (!m_UiListView || !m_ListEnabled) return false;
+  return (p_X >= m_UiListView->X()) && (p_X < (m_UiListView->X() + m_UiListView->W())) &&
+         (p_Y >= m_UiListView->Y()) && (p_Y < (m_UiListView->Y() + m_UiListView->H()));
+}
+
+int UiView::GetListChatIndexAt(int p_X, int p_Y)
+{
+  if (!IsInListView(p_X, p_Y)) return -1;
+  return m_UiListView->GetChatIndexAtY(p_Y);
+}
+
+bool UiView::IsInHistoryView(int p_X, int p_Y)
+{
+  if (!m_UiHistoryView || !m_HistoryEnabled) return false;
+  return (p_X >= m_UiHistoryView->X()) && (p_X < (m_UiHistoryView->X() + m_UiHistoryView->W())) &&
+         (p_Y >= m_UiHistoryView->Y()) && (p_Y < (m_UiHistoryView->Y() + m_UiHistoryView->H()));
+}
+
+bool UiView::GetHistoryHitAt(int p_X, int p_Y, int& p_MsgOffset, bool& p_IsAttachment, bool& p_IsLink)
+{
+  if (!IsInHistoryView(p_X, p_Y)) return false;
+  return m_UiHistoryView->GetHitAtY(p_Y, p_MsgOffset, p_IsAttachment, p_IsLink);
+}
+
+bool UiView::IsInEntryView(int p_X, int p_Y)
+{
+  if (!m_UiEntryView || !m_EntryEnabled) return false;
+  return (p_X >= m_UiEntryView->X()) && (p_X < (m_UiEntryView->X() + m_UiEntryView->W())) &&
+         (p_Y >= m_UiEntryView->Y()) && (p_Y < (m_UiEntryView->Y() + m_UiEntryView->H()));
+}
+
+int UiView::GetEntryPosAt(int p_X, int p_Y, const std::wstring& p_Input)
+{
+  if (!IsInEntryView(p_X, p_Y)) return static_cast<int>(p_Input.size());
+  return m_UiEntryView->GetEntryPosAt(p_X, p_Y, p_Input);
+}

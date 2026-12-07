@@ -8,6 +8,8 @@
 #include "uientryview.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <limits>
 
 #include "strutil.h"
 #include "uicolorconfig.h"
@@ -49,6 +51,7 @@ void UiEntryView::Draw()
   wattron(m_Win, attribute | colorPair);
 
   int yoffs = (cy < (m_H - 1)) ? 0 : (cy - (m_H - 1));
+  m_YOffs = yoffs;
 
   for (int i = 0; i < m_H; ++i)
   {
@@ -67,4 +70,35 @@ void UiEntryView::Draw()
 
   wmove(m_Win, m_CursY, m_CursX);
   wrefresh(m_Win);
+}
+
+int UiEntryView::GetEntryPosAt(int p_ScreenX, int p_ScreenY, const std::wstring& p_Input) const
+{
+  if (!m_Enabled || p_Input.empty()) return 0;
+
+  int targetRow = (p_ScreenY - m_Y) + m_YOffs;
+  int targetCol = std::max(0, p_ScreenX - m_X);
+
+  int bestPos = static_cast<int>(p_Input.size());
+  int bestDist = std::numeric_limits<int>::max();
+  for (int pos = 0; pos <= static_cast<int>(p_Input.size()); ++pos)
+  {
+    if ((pos < static_cast<int>(p_Input.size())) && (p_Input.at(pos) == static_cast<wchar_t>(EMOJI_PAD)))
+    {
+      continue;
+    }
+
+    int cy = 0;
+    int cx = 0;
+    StrUtil::WordWrap(p_Input, m_W, false, false, false, 2, pos, cy, cx);
+    int dist = std::abs(cy - targetRow) * 10000 + std::abs(cx - targetCol);
+    if (dist < bestDist)
+    {
+      bestDist = dist;
+      bestPos = pos;
+      if (dist == 0) break;
+    }
+  }
+
+  return bestPos;
 }

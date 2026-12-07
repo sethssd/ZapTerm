@@ -86,11 +86,13 @@ void UiHistoryView::Draw()
   wbkgd(m_PaddedWin, attributeTextNormal | colorPairTextRecv | ' ');
 
   m_HistoryShowCount = 0;
+  m_RowHits.assign(std::max(m_PaddedH, 0), HistoryRowHit());
 
   bool firstMessage = true;
   int y = m_PaddedH - 1;
   for (auto it = std::next(messageVec.begin(), messageOffset); it != messageVec.end(); ++it)
   {
+    const int currentMsgOffset = static_cast<int>(std::distance(messageVec.begin(), it));
     bool isSelectedMessage = firstMessage && m_Model->GetSelectMessageActiveLocked();
 
     auto msgIt = messages.find(*it);
@@ -340,6 +342,15 @@ void UiHistoryView::Draw()
       const std::wstring wdisp = isReaction ? *wline : StrUtil::TrimPadWString(*wline, m_PaddedW);
       mvwaddnwstr(m_PaddedWin, y, 0, wdisp.c_str(), std::min((int)wdisp.size(), m_PaddedW));
 
+      if ((y >= 0) && (y < (int)m_RowHits.size()))
+      {
+        m_RowHits[y].msgOffset = currentMsgOffset;
+        m_RowHits[y].isAttachment = isAttachment;
+        m_RowHits[y].isLink = (!isAttachment && !isReaction &&
+                               ((wline->find(L"http://") != std::wstring::npos) ||
+                                (wline->find(L"https://") != std::wstring::npos)));
+      }
+
       if (isAttachment)
       {
         wattroff(m_PaddedWin, attributeText | colorPairTextAttachment);
@@ -422,6 +433,13 @@ void UiHistoryView::Draw()
     std::wstring wdisp = StrUtil::TrimPadWString(wheader, m_PaddedW);
     mvwaddnwstr(m_PaddedWin, y, 0, wdisp.c_str(), std::min((int)wdisp.size(), m_PaddedW));
 
+    if ((y >= 0) && (y < (int)m_RowHits.size()))
+    {
+      m_RowHits[y].msgOffset = currentMsgOffset;
+      m_RowHits[y].isAttachment = false;
+      m_RowHits[y].isLink = false;
+    }
+
     wattroff(m_PaddedWin, attributeName | colorPairName);
 
     ++m_HistoryShowCount;
@@ -439,4 +457,20 @@ void UiHistoryView::Draw()
 int UiHistoryView::GetHistoryShowCount()
 {
   return m_HistoryShowCount;
+}
+
+bool UiHistoryView::GetHitAtY(int p_ScreenY, int& p_MsgOffset, bool& p_IsAttachment, bool& p_IsLink) const
+{
+  if (!m_Enabled) return false;
+
+  int row = p_ScreenY - (m_Y + 1);
+  if ((row >= 0) && (row < (int)m_RowHits.size()) && (m_RowHits[row].msgOffset >= 0))
+  {
+    p_MsgOffset = m_RowHits[row].msgOffset;
+    p_IsAttachment = m_RowHits[row].isAttachment;
+    p_IsLink = m_RowHits[row].isLink;
+    return true;
+  }
+
+  return false;
 }

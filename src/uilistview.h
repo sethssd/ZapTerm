@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include <vector>
+
 #include <ncurses.h>
 
 #include "uiviewbase.h"
@@ -18,9 +20,11 @@ public:
   virtual ~UiListView();
 
   virtual void Draw();
+  int GetChatIndexAtY(int p_ScreenY) const;
 
 private:
   WINDOW* m_PaddedWin = nullptr;
   int m_PaddedH = 0;
   int m_PaddedW = 0;
+  std::vector<int> m_RowChatIndices;
 };

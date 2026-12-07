@@ -8,6 +8,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 
 class UiEntryView;
 class UiHelpView;
@@ -46,6 +47,15 @@ public:
   int GetScreenHeight();
   void DecreaseListWidth();
   void IncreaseListWidth();
+
+  std::string GetHelpFuncAt(int p_X, int p_Y);
+  std::string GetStatusActionAt(int p_X, int p_Y);
+  bool IsInListView(int p_X, int p_Y);
+  int GetListChatIndexAt(int p_X, int p_Y);
+  bool IsInHistoryView(int p_X, int p_Y);
+  bool GetHistoryHitAt(int p_X, int p_Y, int& p_MsgOffset, bool& p_IsAttachment, bool& p_IsLink);
+  bool IsInEntryView(int p_X, int p_Y);
+  int GetEntryPosAt(int p_X, int p_Y, const std::wstring& p_Input);
 
 protected:
   void Init();
