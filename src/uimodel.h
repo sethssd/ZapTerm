@@ -49,6 +49,18 @@ private:
     void OnKeyNextChat();
     void OnKeyPrevChat();
     void OnKeyUnreadChat();
+    void SelectChatByIndex(int p_Index);
+    void SelectMessageByOffset(int p_MsgOffset);
+    void ScrollHistory(int p_Delta);
+    void DeselectMessage();
+    void SetEntryPosByClick(int p_X, int p_Y);
+    std::string GetHelpFuncAt(int p_X, int p_Y);
+    std::string GetStatusActionAt(int p_X, int p_Y);
+    bool IsInListView(int p_X, int p_Y);
+    int GetListChatIndexAt(int p_X, int p_Y);
+    bool IsInHistoryView(int p_X, int p_Y);
+    bool GetHistoryHitAt(int p_X, int p_Y, int& p_MsgOffset, bool& p_IsAttachment, bool& p_IsLink);
+    bool IsInEntryView(int p_X, int p_Y);
     void OnKeyPrevPage();
     void OnKeyNextPage();
     bool OnKeyHomeFetchCache();
@@ -351,6 +363,7 @@ public:
   bool GetEmojiEnabled();
   int GetHelpOffset();
   void SetHelpOffset(int p_HelpOffset);
+  std::string GetHelpFuncAt(int p_X, int p_Y);
   void SetMessageDialogActive(bool p_MessageDialogActive);
   void SetListDialogActive(bool p_ListDialogActive);
   void SetFileListDialogActive(bool p_FileListDialogActive);
@@ -433,6 +446,7 @@ private:
   void OnKeyCut();
   void OnKeyCopy();
   void OnKeyPaste();
+  void OnKeyMouse();
 
 private:
   Impl m_Impl;

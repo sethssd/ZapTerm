@@ -98,6 +98,16 @@ void UiModel::Impl::TerminalControlPause()
 void UiModel::Impl::TerminalControlResume()
 {
   refresh();
+#ifdef BUTTON5_PRESSED
+  mousemask(BUTTON1_PRESSED | BUTTON1_CLICKED | BUTTON1_DOUBLE_CLICKED |
+            BUTTON3_PRESSED | BUTTON3_CLICKED |
+            BUTTON4_PRESSED | BUTTON5_PRESSED, nullptr);
+#else
+  mousemask(BUTTON1_PRESSED | BUTTON1_CLICKED | BUTTON1_DOUBLE_CLICKED |
+            BUTTON3_PRESSED | BUTTON3_CLICKED |
+            BUTTON4_PRESSED, nullptr);
+#endif
+  mouseinterval(0);
   printf("\033[?1004h"); // enable terminal focus in/out event
   fflush(stdout);
   wint_t key = 0;
@@ -635,6 +645,139 @@ void UiModel::Impl::OnKeyUnreadChat()
     OnCurrentChatChanged();
     SetSelectMessageActive(false);
   }
+}
+
+void UiModel::Impl::SelectChatByIndex(int p_Index)
+{
+  AnyUserKeyInput();
+
+  if (GetEditMessageActive()) return;
+
+  if ((p_Index < 0) || (p_Index >= (int)m_ChatVec.size())) return;
+
+  if (p_Index == m_CurrentChatIndex)
+  {
+    if (GetSelectMessageActive())
+    {
+      SetSelectMessageActive(false);
+      UpdateHistory();
+    }
+    return;
+  }
+
+  m_CurrentChatIndex = p_Index;
+  m_CurrentChat = m_ChatVec.at(m_CurrentChatIndex);
+  OnCurrentChatChanged();
+  SetSelectMessageActive(false);
+}
+
+void UiModel::Impl::SelectMessageByOffset(int p_MsgOffset)
+{
+  AnyUserKeyInput();
+
+  if (GetEditMessageActive()) return;
+  if (!IsCurrentChatSet()) return;
+
+  std::string profileId = m_CurrentChat.first;
+  std::string chatId = m_CurrentChat.second;
+  const int messageCount = static_cast<int>(m_MessageVec[profileId][chatId].size());
+  if (messageCount <= 0) return;
+
+  int& messageOffset = m_MessageOffset[profileId][chatId];
+  messageOffset = NumUtil::Bound(0, p_MsgOffset, messageCount - 1);
+  SetSelectMessageActive(true);
+  RequestMessagesCurrentChat();
+  UpdateHistory();
+}
+
+void UiModel::Impl::ScrollHistory(int p_Delta)
+{
+  AnyUserKeyInput();
+
+  if (GetEditMessageActive()) return;
+  if (!IsCurrentChatSet()) return;
+
+  std::string profileId = m_CurrentChat.first;
+  std::string chatId = m_CurrentChat.second;
+  const int messageCount = static_cast<int>(m_MessageVec[profileId][chatId].size());
+  if (messageCount <= 0) return;
+
+  int& messageOffset = m_MessageOffset[profileId][chatId];
+  int newOffset = NumUtil::Bound(0, messageOffset + p_Delta, messageCount - 1);
+  if (newOffset != messageOffset)
+  {
+    messageOffset = newOffset;
+    if (p_Delta > 0)
+    {
+      RequestMessagesCurrentChat();
+    }
+    UpdateHistory();
+  }
+  else if ((p_Delta < 0) && (messageOffset == 0) && GetSelectMessageActive())
+  {
+    SetSelectMessageActive(false);
+    UpdateHistory();
+  }
+}
+
+void UiModel::Impl::DeselectMessage()
+{
+  AnyUserKeyInput();
+
+  if (GetSelectMessageActive())
+  {
+    SetSelectMessageActive(false);
+    UpdateHistory();
+  }
+}
+
+void UiModel::Impl::SetEntryPosByClick(int p_X, int p_Y)
+{
+  AnyUserKeyInput();
+
+  if (!IsCurrentChatSet()) return;
+
+  std::string profileId = m_CurrentChat.first;
+  std::string chatId = m_CurrentChat.second;
+  const std::wstring& entryStr = m_EntryStr[profileId][chatId];
+  int& entryPos = m_EntryPos[profileId][chatId];
+  entryPos = NumUtil::Bound(0, m_View->GetEntryPosAt(p_X, p_Y, entryStr), static_cast<int>(entryStr.size()));
+  UpdateEntry();
+}
+
+std::string UiModel::Impl::GetHelpFuncAt(int p_X, int p_Y)
+{
+  return m_View ? m_View->GetHelpFuncAt(p_X, p_Y) : "";
+}
+
+std::string UiModel::Impl::GetStatusActionAt(int p_X, int p_Y)
+{
+  return m_View ? m_View->GetStatusActionAt(p_X, p_Y) : "";
+}
+
+bool UiModel::Impl::IsInListView(int p_X, int p_Y)
+{
+  return m_View ? m_View->IsInListView(p_X, p_Y) : false;
+}
+
+int UiModel::Impl::GetListChatIndexAt(int p_X, int p_Y)
+{
+  return m_View ? m_View->GetListChatIndexAt(p_X, p_Y) : -1;
+}
+
+bool UiModel::Impl::IsInHistoryView(int p_X, int p_Y)
+{
+  return m_View ? m_View->IsInHistoryView(p_X, p_Y) : false;
+}
+
+bool UiModel::Impl::GetHistoryHitAt(int p_X, int p_Y, int& p_MsgOffset, bool& p_IsAttachment, bool& p_IsLink)
+{
+  return m_View ? m_View->GetHistoryHitAt(p_X, p_Y, p_MsgOffset, p_IsAttachment, p_IsLink) : false;
+}
+
+bool UiModel::Impl::IsInEntryView(int p_X, int p_Y)
+{
+  return m_View ? m_View->IsInEntryView(p_X, p_Y) : false;
 }
 
 void UiModel::Impl::OnKeyPrevPage()
@@ -3169,6 +3312,7 @@ void UiModel::Impl::SetSelectMessageActive(bool p_SelectMessageActive)
   m_SelectMessageActive = p_SelectMessageActive;
   SetHelpOffset(0);
   UpdateHelp();
+  UpdateStatus();
 }
 
 bool UiModel::Impl::GetListDialogActive()
@@ -3222,6 +3366,7 @@ void UiModel::Impl::SetEditMessageActive(bool p_EditMessageActive)
 
   SetHelpOffset(0);
   UpdateHelp();
+  UpdateStatus();
 }
 
 bool UiModel::Impl::GetFindMessageActive()
@@ -4728,8 +4873,13 @@ void UiModel::KeyHandler(wint_t p_Key)
 
   static wint_t keyAutoCompose = UiKeyConfig::GetKey("auto_compose");
   static wint_t keySelectMention = UiKeyConfig::GetKey("select_mention");
+  static wint_t keyMouse = UiKeyConfig::GetKeyCode("KEY_MOUSE");
 
-  if (p_Key == keyTerminalResize)
+  if (p_Key == keyMouse)
+  {
+    OnKeyMouse();
+  }
+  else if (p_Key == keyTerminalResize)
   {
     std::unique_lock<owned_mutex> lock(m_ModelMutex);
     GetImpl().TerminalResize();
@@ -5099,6 +5249,136 @@ void UiModel::SetHelpOffset(int p_HelpOffset)
 {
   std::unique_lock<owned_mutex> lock(m_ModelMutex);
   GetImpl().SetHelpOffset(p_HelpOffset);
+}
+
+std::string UiModel::GetHelpFuncAt(int p_X, int p_Y)
+{
+  std::unique_lock<owned_mutex> lock(m_ModelMutex);
+  return GetImpl().GetHelpFuncAt(p_X, p_Y);
+}
+
+void UiModel::OnKeyMouse()
+{
+  MEVENT mevent;
+  if (getmouse(&mevent) != OK) return;
+
+  const bool isLeft = (mevent.bstate & (BUTTON1_PRESSED | BUTTON1_CLICKED | BUTTON1_DOUBLE_CLICKED)) != 0;
+  const bool isRight = (mevent.bstate & (BUTTON3_PRESSED | BUTTON3_CLICKED)) != 0;
+  const bool isWheelUp = (mevent.bstate & BUTTON4_PRESSED) != 0;
+#ifdef BUTTON5_PRESSED
+  const bool isWheelDown = (mevent.bstate & BUTTON5_PRESSED) != 0;
+#else
+  const bool isWheelDown = false;
+#endif
+
+  wint_t dispatchKey = 0;
+
+  {
+    std::unique_lock<owned_mutex> lock(m_ModelMutex);
+    Impl& impl = GetImpl();
+
+    if (isWheelUp || isWheelDown)
+    {
+      if (impl.IsInListView(mevent.x, mevent.y))
+      {
+        if (isWheelUp)
+        {
+          impl.OnKeyPrevChat();
+        }
+        else
+        {
+          impl.OnKeyNextChat();
+        }
+      }
+      else if (impl.IsInHistoryView(mevent.x, mevent.y))
+      {
+        impl.ScrollHistory(isWheelUp ? 3 : -3);
+      }
+      return;
+    }
+
+    if (isRight)
+    {
+      if (impl.IsInHistoryView(mevent.x, mevent.y))
+      {
+        impl.DeselectMessage();
+      }
+      return;
+    }
+
+    if (!isLeft) return;
+
+    std::string helpFunc = impl.GetHelpFuncAt(mevent.x, mevent.y);
+    if (!helpFunc.empty())
+    {
+      int k = UiKeyConfig::GetKey(helpFunc);
+      if (k > 0)
+      {
+        dispatchKey = static_cast<wint_t>(k);
+      }
+    }
+    else
+    {
+      std::string statusAction = impl.GetStatusActionAt(mevent.x, mevent.y);
+      if (!statusAction.empty())
+      {
+        if (statusAction == "deselect_msg")
+        {
+          impl.DeselectMessage();
+        }
+        else
+        {
+          int k = UiKeyConfig::GetKey(statusAction);
+          if (k > 0)
+          {
+            dispatchKey = static_cast<wint_t>(k);
+          }
+        }
+      }
+      else if (impl.IsInListView(mevent.x, mevent.y))
+      {
+        int chatIdx = impl.GetListChatIndexAt(mevent.x, mevent.y);
+        if (chatIdx >= 0)
+        {
+          impl.SelectChatByIndex(chatIdx);
+        }
+      }
+      else if (impl.IsInHistoryView(mevent.x, mevent.y))
+      {
+        int msgOffset = -1;
+        bool isAttachment = false;
+        bool isLink = false;
+        if (impl.GetHistoryHitAt(mevent.x, mevent.y, msgOffset, isAttachment, isLink))
+        {
+          const auto& curChat = impl.GetCurrentChat();
+          const bool alreadySelected = impl.GetSelectMessageActive() &&
+                                       (impl.GetMessageOffset(curChat.first, curChat.second) == msgOffset);
+          impl.SelectMessageByOffset(msgOffset);
+          if (alreadySelected && isAttachment)
+          {
+            impl.OnKeyOpenAttachment();
+          }
+          else if (alreadySelected && isLink)
+          {
+            impl.OnKeyOpenLink();
+          }
+        }
+        else
+        {
+          impl.DeselectMessage();
+        }
+      }
+      else if (impl.IsInEntryView(mevent.x, mevent.y))
+      {
+        impl.SetEntryPosByClick(mevent.x, mevent.y);
+      }
+    }
+  }
+
+  if (dispatchKey != 0)
+  {
+    KeyHandler(dispatchKey);
+  }
 }
 
 void UiModel::SetMessageDialogActive(bool p_MessageDialogActive)

@@ -57,6 +57,16 @@ void Ui::Init()
   cbreak();
   UiConfig::GetBool("linefeed_on_enter") ? nl() : nonl();
   keypad(stdscr, TRUE);
+#ifdef BUTTON5_PRESSED
+  mousemask(BUTTON1_PRESSED | BUTTON1_CLICKED | BUTTON1_DOUBLE_CLICKED |
+            BUTTON3_PRESSED | BUTTON3_CLICKED |
+            BUTTON4_PRESSED | BUTTON5_PRESSED, nullptr);
+#else
+  mousemask(BUTTON1_PRESSED | BUTTON1_CLICKED | BUTTON1_DOUBLE_CLICKED |
+            BUTTON3_PRESSED | BUTTON3_CLICKED |
+            BUTTON4_PRESSED, nullptr);
+#endif
+  mouseinterval(0);
   curs_set(0);
   timeout(0);
   EmojiList::Init();
@@ -74,6 +84,7 @@ void Ui::Cleanup()
   UiKeyConfig::Cleanup();
   EmojiList::Cleanup();
 
+  mousemask(0, nullptr);
   wclear(stdscr);
   endwin();
 
