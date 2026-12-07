@@ -1,0 +1,13 @@
+/build
+/build-dist
+/build-static
+/build-static-ext
+/dbgbuild
+/dist
+/.gotools
+*.swp
+*.swo
+*~
+.DS_Store
+.vscode/
+.idea/
