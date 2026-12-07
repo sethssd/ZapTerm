@@ -1,0 +1,1486 @@
+diff --git a/src/ui.cpp b/src/ui.cpp
+index bf7098e..533d9ef 100644
+--- a/src/ui.cpp
++++ b/src/ui.cpp
+@@ -57,6 +57,16 @@ void Ui::Init()
+   cbreak();
+   UiConfig::GetBool("linefeed_on_enter") ? nl() : nonl();
+   keypad(stdscr, TRUE);
++#ifdef BUTTON5_PRESSED
++  mousemask(BUTTON1_PRESSED | BUTTON1_CLICKED | BUTTON1_DOUBLE_CLICKED |
++            BUTTON3_PRESSED | BUTTON3_CLICKED |
++            BUTTON4_PRESSED | BUTTON5_PRESSED, nullptr);
++#else
++  mousemask(BUTTON1_PRESSED | BUTTON1_CLICKED | BUTTON1_DOUBLE_CLICKED |
++            BUTTON3_PRESSED | BUTTON3_CLICKED |
++            BUTTON4_PRESSED, nullptr);
++#endif
++  mouseinterval(0);
+   curs_set(0);
+   timeout(0);
+   EmojiList::Init();
+@@ -74,6 +84,7 @@ void Ui::Cleanup()
+   UiKeyConfig::Cleanup();
+   EmojiList::Cleanup();
+ 
++  mousemask(0, nullptr);
+   wclear(stdscr);
+   endwin();
+ 
+diff --git a/src/uientryview.cpp b/src/uientryview.cpp
+index 4bdb3a5..11914f2 100644
+--- a/src/uientryview.cpp
++++ b/src/uientryview.cpp
+@@ -8,6 +8,8 @@
+ #include "uientryview.h"
+ 
+ #include <algorithm>
++#include <cstdlib>
++#include <limits>
+ 
+ #include "strutil.h"
+ #include "uicolorconfig.h"
+@@ -49,6 +51,7 @@ void UiEntryView::Draw()
+   wattron(m_Win, attribute | colorPair);
+ 
+   int yoffs = (cy < (m_H - 1)) ? 0 : (cy - (m_H - 1));
++  m_YOffs = yoffs;
+ 
+   for (int i = 0; i < m_H; ++i)
+   {
+@@ -68,3 +71,34 @@ void UiEntryView::Draw()
+   wmove(m_Win, m_CursY, m_CursX);
+   wrefresh(m_Win);
+ }
++
++int UiEntryView::GetEntryPosAt(int p_ScreenX, int p_ScreenY, const std::wstring& p_Input) const
++{
++  if (!m_Enabled || p_Input.empty()) return 0;
++
++  int targetRow = (p_ScreenY - m_Y) + m_YOffs;
++  int targetCol = std::max(0, p_ScreenX - m_X);
++
++  int bestPos = static_cast<int>(p_Input.size());
++  int bestDist = std::numeric_limits<int>::max();
++  for (int pos = 0; pos <= static_cast<int>(p_Input.size()); ++pos)
++  {
++    if ((pos < static_cast<int>(p_Input.size())) && (p_Input.at(pos) == static_cast<wchar_t>(EMOJI_PAD)))
++    {
++      continue;
++    }
++
++    int cy = 0;
++    int cx = 0;
++    StrUtil::WordWrap(p_Input, m_W, false, false, false, 2, pos, cy, cx);
++    int dist = std::abs(cy - targetRow) * 10000 + std::abs(cx - targetCol);
++    if (dist < bestDist)
++    {
++      bestDist = dist;
++      bestPos = pos;
++      if (dist == 0) break;
++    }
++  }
++
++  return bestPos;
++}
+diff --git a/src/uientryview.h b/src/uientryview.h
+index f08b8ed..93ec966 100644
+--- a/src/uientryview.h
++++ b/src/uientryview.h
+@@ -7,6 +7,8 @@
+ 
+ #pragma once
+ 
++#include <string>
++
+ #include "uiviewbase.h"
+ 
+ class UiEntryView : public UiViewBase
+@@ -15,8 +17,10 @@ public:
+   UiEntryView(const UiViewParams& p_Params);
+ 
+   virtual void Draw();
++  int GetEntryPosAt(int p_ScreenX, int p_ScreenY, const std::wstring& p_Input) const;
+ 
+ private:
+   int m_CursX = 0;
+   int m_CursY = 0;
++  int m_YOffs = 0;
+ };
+diff --git a/src/uihelpview.cpp b/src/uihelpview.cpp
+index 32e8e82..d524167 100644
+--- a/src/uihelpview.cpp
++++ b/src/uihelpview.cpp
+@@ -27,16 +27,16 @@ void UiHelpView::Draw()
+ 
+   curs_set(0);
+ 
+-  static std::wstring otherHelpItem = []()
++  static HelpItemDef otherHelpItem = []()
+   {
+-    std::vector<std::wstring> helpItems;
++    std::vector<HelpItemDef> helpItems;
+     AppendHelpItem("other_commands_help", "OtherCmd", helpItems);
+-    return !helpItems.empty() ? L" | " + helpItems.at(0) : std::wstring();
++    return !helpItems.empty() ? helpItems.at(0) : HelpItemDef();
+   }();
+ 
+-  static std::vector<std::wstring> listDialogHelpItems = []()
++  static std::vector<HelpItemDef> listDialogHelpItems = []()
+   {
+-    std::vector<std::wstring> helpItems;
++    std::vector<HelpItemDef> helpItems;
+     AppendHelpItem("ok", "Select", helpItems);
+     AppendHelpItem("cancel", "Cancel", helpItems);
+     AppendHelpItem("abc", "AddFiltr", helpItems);
+@@ -44,9 +44,9 @@ void UiHelpView::Draw()
+     return helpItems;
+   }();
+ 
+-  static std::vector<std::wstring> fileListDialogHelpItems = []()
++  static std::vector<HelpItemDef> fileListDialogHelpItems = []()
+   {
+-    std::vector<std::wstring> helpItems;
++    std::vector<HelpItemDef> helpItems;
+     AppendHelpItem("ok", "Select", helpItems);
+     AppendHelpItem("cancel", "Cancel", helpItems);
+     AppendHelpItem("abc", "AddFiltr", helpItems);
+@@ -55,40 +55,40 @@ void UiHelpView::Draw()
+     return helpItems;
+   }();
+ 
+-  static std::vector<std::wstring> messageDialogHelpItems = []()
++  static std::vector<HelpItemDef> messageDialogHelpItems = []()
+   {
+-    std::vector<std::wstring> helpItems;
++    std::vector<HelpItemDef> helpItems;
+     AppendHelpItem("ok", "OK", helpItems);
+     AppendHelpItem("cancel", "Cancel", helpItems);
+     return helpItems;
+   }();
+ 
+-  static std::vector<std::wstring> editMessageHelpItems = []()
++  static std::vector<HelpItemDef> editMessageHelpItems = []()
+   {
+-    std::vector<std::wstring> helpItems;
++    std::vector<HelpItemDef> helpItems;
+     AppendHelpItem("send_msg", "Save", helpItems);
+     AppendHelpItem("cancel", "Cancel", helpItems);
+     return helpItems;
+   }();
+ 
+-  static std::vector<std::wstring> mainPreHelpItems = []()
++  static std::vector<HelpItemDef> mainPreHelpItems = []()
+   {
+-    std::vector<std::wstring> helpItems;
++    std::vector<HelpItemDef> helpItems;
+     AppendHelpItem("send_msg", "SendMsg", helpItems);
+     AppendHelpItem("next_chat", "NextChat", helpItems);
+     AppendHelpItem("unread_chat", "JumpUnrd", helpItems);
+ 
+-    AppendHelpItem("quit", "Quit", helpItems);
+     AppendHelpItem("select_emoji", "AddEmoji", helpItems);
+     AppendHelpItem("goto_chat", "GotoChat", helpItems);
+     AppendHelpItem("transfer", "SendFile", helpItems);
++    AppendHelpItem("quit", "Quit", helpItems);
+ 
+     return helpItems;
+   }();
+ 
+-  static std::vector<std::wstring> mainPostHelpItems = []()
++  static std::vector<HelpItemDef> mainPostHelpItems = []()
+   {
+-    std::vector<std::wstring> helpItems;
++    std::vector<HelpItemDef> helpItems;
+     AppendHelpItem("ext_edit", "ExtEdit", helpItems);
+     AppendHelpItem("ext_call", "ExtCall", helpItems);
+     AppendHelpItem("find", "Find", helpItems);
+@@ -112,32 +112,31 @@ void UiHelpView::Draw()
+     return helpItems;
+   }();
+ 
+-  static std::vector<std::wstring> mainSelectHelpItems = []()
++  static std::vector<HelpItemDef> mainSelectHelpItems = []()
+   {
+-    std::vector<std::wstring> helpItems;
+-    helpItems.insert(std::end(helpItems), std::begin(mainPreHelpItems), std::end(mainPreHelpItems));
+-
+-    AppendHelpItem("up", "PrevMsg", helpItems);
+-    AppendHelpItem("down", "NextMsg", helpItems);
+-
+-    AppendHelpItem("delete_msg", "DelMsg", helpItems);
+-    AppendHelpItem("edit_msg", "EditMsg", helpItems);
++    std::vector<HelpItemDef> helpItems;
++    AppendHelpItem("send_msg", "Reply", helpItems);
++    AppendHelpItem("react", "React", helpItems);
+     AppendHelpItem("open", "OpenFile", helpItems);
+     AppendHelpItem("save", "SaveFile", helpItems);
+     AppendHelpItem("open_link", "OpenLink", helpItems);
+-
++    AppendHelpItem("edit_msg", "EditMsg", helpItems);
++    AppendHelpItem("delete_msg", "DelMsg", helpItems);
++    AppendHelpItem("forward_msg", "FwdMsg", helpItems);
++    AppendHelpItem("copy", "Copy", helpItems);
+     AppendHelpItem("jump_quoted", "JumpQuoted", helpItems);
+-    AppendHelpItem("react", "AddReact", helpItems);
+     AppendHelpItem("open_msg", "ExtView", helpItems);
+-    AppendHelpItem("forward_msg", "FwdMsg", helpItems);
++    AppendHelpItem("up", "PrevMsg", helpItems);
++    AppendHelpItem("down", "NextMsg", helpItems);
+ 
++    helpItems.insert(std::end(helpItems), std::begin(mainPreHelpItems), std::end(mainPreHelpItems));
+     helpItems.insert(std::end(helpItems), std::begin(mainPostHelpItems), std::end(mainPostHelpItems));
+     return helpItems;
+   }();
+ 
+-  static std::vector<std::wstring> mainDefaultHelpItems = []()
++  static std::vector<HelpItemDef> mainDefaultHelpItems = []()
+   {
+-    std::vector<std::wstring> helpItems;
++    std::vector<HelpItemDef> helpItems;
+     helpItems.insert(std::end(helpItems), std::begin(mainPreHelpItems), std::end(mainPreHelpItems));
+ 
+     AppendHelpItem("up", "SelectMsg", helpItems);
+@@ -149,12 +148,12 @@ void UiHelpView::Draw()
+     return helpItems;
+   }();
+ 
+-  static std::vector<std::wstring> listDialogHelpViews;
+-  static std::vector<std::wstring> fileListDialogHelpViews;
+-  static std::vector<std::wstring> messageDialogHelpViews;
+-  static std::vector<std::wstring> editMessageHelpViews;
+-  static std::vector<std::wstring> selectHelpViews;
+-  static std::vector<std::wstring> defaultHelpViews;
++  static std::vector<HelpPage> listDialogHelpViews;
++  static std::vector<HelpPage> fileListDialogHelpViews;
++  static std::vector<HelpPage> messageDialogHelpViews;
++  static std::vector<HelpPage> editMessageHelpViews;
++  static std::vector<HelpPage> selectHelpViews;
++  static std::vector<HelpPage> defaultHelpViews;
+ 
+   static int prevW = 0;
+   if (m_W != prevW)
+@@ -177,76 +176,136 @@ void UiHelpView::Draw()
+   wbkgd(m_Win, attribute | colorPair | ' ');
+   wattron(m_Win, attribute | colorPair);
+ 
+-  std::wstring wstr;
++  const HelpPage* page = nullptr;
+   if (m_Model->GetFileListDialogActiveLocked())
+   {
+-    wstr = fileListDialogHelpViews.at(m_Model->GetHelpOffsetLocked() % fileListDialogHelpViews.size());
++    page = &fileListDialogHelpViews.at(m_Model->GetHelpOffsetLocked() % fileListDialogHelpViews.size());
+   }
+   else if (m_Model->GetListDialogActiveLocked())
+   {
+-    wstr = listDialogHelpViews.at(m_Model->GetHelpOffsetLocked() % listDialogHelpViews.size());
++    page = &listDialogHelpViews.at(m_Model->GetHelpOffsetLocked() % listDialogHelpViews.size());
+   }
+   else if (m_Model->GetMessageDialogActiveLocked())
+   {
+-    wstr = messageDialogHelpViews.at(m_Model->GetHelpOffsetLocked() % messageDialogHelpViews.size());
++    page = &messageDialogHelpViews.at(m_Model->GetHelpOffsetLocked() % messageDialogHelpViews.size());
+   }
+   else if (m_Model->GetEditMessageActiveLocked())
+   {
+-    wstr = editMessageHelpViews.at(m_Model->GetHelpOffsetLocked() % editMessageHelpViews.size());
++    page = &editMessageHelpViews.at(m_Model->GetHelpOffsetLocked() % editMessageHelpViews.size());
+   }
+   else if (m_Model->GetSelectMessageActiveLocked())
+   {
+-    wstr = selectHelpViews.at(m_Model->GetHelpOffsetLocked() % selectHelpViews.size());
++    page = &selectHelpViews.at(m_Model->GetHelpOffsetLocked() % selectHelpViews.size());
+   }
+   else
+   {
+-    wstr = defaultHelpViews.at(m_Model->GetHelpOffsetLocked() % defaultHelpViews.size());
++    page = &defaultHelpViews.at(m_Model->GetHelpOffsetLocked() % defaultHelpViews.size());
+   }
+ 
+-  wstr = L" " + wstr + std::wstring(std::max(m_W - (int)wstr.size(), 0), L' ');
++  m_ActiveTargets = page->targets;
++  std::wstring wstr = L" " + page->text;
++  wstr += std::wstring(std::max(m_W - (int)wstr.size(), 0), L' ');
+   mvwaddnwstr(m_Win, 0, 0, wstr.c_str(), std::min((int)wstr.size(), m_W));
+ 
+   wattroff(m_Win, attribute | colorPair);
+   wrefresh(m_Win);
+ }
+ 
+-std::vector<std::wstring> UiHelpView::GetHelpViews(const int p_MaxW, const std::vector<std::wstring>& p_HelpItems,
+-                                                   const std::wstring& p_OtherHelpItem)
++std::string UiHelpView::GetFuncAtX(int p_X) const
++{
++  if (!m_Enabled) return "";
++
++  for (const auto& target : m_ActiveTargets)
++  {
++    if ((p_X >= target.xStart) && (p_X < target.xEnd))
++    {
++      return target.func;
++    }
++  }
++
++  return "";
++}
++
++std::vector<UiHelpView::HelpPage> UiHelpView::GetHelpViews(const int p_MaxW,
++                                                           const std::vector<HelpItemDef>& p_HelpItems,
++                                                           const HelpItemDef& p_OtherHelpItem)
+ {
+-  std::vector<std::wstring> helpViews;
+-  std::wstring helpView = StrUtil::Join(p_HelpItems, L" | ");
+-  if (StrUtil::WStringWidth(helpView) <= p_MaxW)
++  const std::wstring sep = L" | ";
++  const int sepW = StrUtil::WStringWidth(sep);
++  const std::wstring otherSuffix = !p_OtherHelpItem.label.empty() ? (sep + p_OtherHelpItem.label) : std::wstring();
++  const int otherSuffixW = StrUtil::WStringWidth(otherSuffix);
++  const int otherItemW = StrUtil::WStringWidth(p_OtherHelpItem.label);
++
++  auto buildPage = [&](const std::vector<HelpItemDef>& p_Items, bool p_AppendOther)
++  {
++    HelpPage page;
++    int curX = 1; // leading space in Draw()
++    for (size_t i = 0; i < p_Items.size(); ++i)
++    {
++      if (i > 0)
++      {
++        page.text += sep;
++        curX += sepW;
++      }
++
++      const int w = StrUtil::WStringWidth(p_Items.at(i).label);
++      page.text += p_Items.at(i).label;
++      if (!p_Items.at(i).func.empty() && (p_Items.at(i).func != "abc"))
++      {
++        page.targets.push_back({ curX, curX + w, p_Items.at(i).func });
++      }
++      curX += w;
++    }
++
++    if (p_AppendOther && !p_OtherHelpItem.label.empty())
++    {
++      page.text += sep;
++      curX += sepW;
++      page.text += p_OtherHelpItem.label;
++      page.targets.push_back({ curX, curX + otherItemW, p_OtherHelpItem.func });
++    }
++
++    return page;
++  };
++
++  std::vector<HelpPage> helpViews;
++  HelpPage fullPage = buildPage(p_HelpItems, false);
++  if (StrUtil::WStringWidth(fullPage.text) <= p_MaxW)
+   {
+-    helpViews.push_back(helpView);
++    helpViews.push_back(fullPage);
+   }
+   else
+   {
+-    helpView.clear();
++    std::vector<HelpItemDef> curItems;
++    int curWidth = 0;
+     for (int i = 0; i < (int)p_HelpItems.size(); ++i)
+     {
+-      if (helpView.empty())
++      const int itemW = StrUtil::WStringWidth(p_HelpItems.at(i).label);
++      if (curItems.empty())
+       {
+-        helpView = p_HelpItems.at(i);
++        curItems.push_back(p_HelpItems.at(i));
++        curWidth = itemW;
+       }
+       else
+       {
+-        if (StrUtil::WStringWidth(helpView + L" | " + p_HelpItems.at(i) + p_OtherHelpItem) < p_MaxW)
++        if ((curWidth + sepW + itemW + otherSuffixW) < p_MaxW)
+         {
+-          helpView += L" | " + p_HelpItems.at(i);
++          curItems.push_back(p_HelpItems.at(i));
++          curWidth += sepW + itemW;
+         }
+         else
+         {
+-          helpView += p_OtherHelpItem;
+-          helpViews.push_back(helpView);
+-          helpView = p_HelpItems.at(i);
++          helpViews.push_back(buildPage(curItems, true));
++          curItems.clear();
++          curItems.push_back(p_HelpItems.at(i));
++          curWidth = itemW;
+         }
+       }
+     }
+ 
+-    if (!helpView.empty())
++    if (!curItems.empty())
+     {
+-      helpView += p_OtherHelpItem;
+-      helpViews.push_back(helpView);
++      helpViews.push_back(buildPage(curItems, true));
+     }
+   }
+ 
+@@ -254,13 +313,13 @@ std::vector<std::wstring> UiHelpView::GetHelpViews(const int p_MaxW, const std::
+ }
+ 
+ void UiHelpView::AppendHelpItem(const std::string& p_Func, const std::string& p_Desc,
+-                                std::vector<std::wstring>& p_HelpItems)
++                                std::vector<HelpItemDef>& p_HelpItems)
+ {
+   const std::string keyDisplay = GetKeyDisplay(p_Func);
+   if (!keyDisplay.empty())
+   {
+     const std::string helpItem = keyDisplay + " " + p_Desc;
+-    p_HelpItems.push_back(StrUtil::ToWString(helpItem));
++    p_HelpItems.push_back({ p_Func, StrUtil::ToWString(helpItem) });
+   }
+ }
+ 
+diff --git a/src/uihelpview.h b/src/uihelpview.h
+index 0ffa56c..05dc0da 100644
+--- a/src/uihelpview.h
++++ b/src/uihelpview.h
+@@ -15,14 +15,37 @@
+ class UiHelpView : public UiViewBase
+ {
+ public:
++  struct HelpItemDef
++  {
++    std::string func;
++    std::wstring label;
++  };
++
++  struct HelpClickTarget
++  {
++    int xStart = 0;
++    int xEnd = 0;
++    std::string func;
++  };
++
++  struct HelpPage
++  {
++    std::wstring text;
++    std::vector<HelpClickTarget> targets;
++  };
++
+   UiHelpView(const UiViewParams& p_Params);
+ 
+   virtual void Draw();
++  std::string GetFuncAtX(int p_X) const;
+ 
+ private:
+-  static std::vector<std::wstring> GetHelpViews(const int p_MaxW, const std::vector<std::wstring>& p_HelpItems,
+-                                                const std::wstring& p_OtherHelpItem);
++  static std::vector<HelpPage> GetHelpViews(const int p_MaxW, const std::vector<HelpItemDef>& p_HelpItems,
++                                            const HelpItemDef& p_OtherHelpItem);
+   static void AppendHelpItem(const std::string& p_Func, const std::string& p_Desc,
+-                             std::vector<std::wstring>& p_HelpItems);
++                             std::vector<HelpItemDef>& p_HelpItems);
+   static std::string GetKeyDisplay(const std::string& p_Func);
++
++private:
++  std::vector<HelpClickTarget> m_ActiveTargets;
+ };
+diff --git a/src/uihistoryview.cpp b/src/uihistoryview.cpp
+index ef9da40..c15f989 100644
+--- a/src/uihistoryview.cpp
++++ b/src/uihistoryview.cpp
+@@ -86,11 +86,13 @@ void UiHistoryView::Draw()
+   wbkgd(m_PaddedWin, attributeTextNormal | colorPairTextRecv | ' ');
+ 
+   m_HistoryShowCount = 0;
++  m_RowHits.assign(std::max(m_PaddedH, 0), HistoryRowHit());
+ 
+   bool firstMessage = true;
+   int y = m_PaddedH - 1;
+   for (auto it = std::next(messageVec.begin(), messageOffset); it != messageVec.end(); ++it)
+   {
++    const int currentMsgOffset = static_cast<int>(std::distance(messageVec.begin(), it));
+     bool isSelectedMessage = firstMessage && m_Model->GetSelectMessageActiveLocked();
+ 
+     auto msgIt = messages.find(*it);
+@@ -340,6 +342,15 @@ void UiHistoryView::Draw()
+       const std::wstring wdisp = isReaction ? *wline : StrUtil::TrimPadWString(*wline, m_PaddedW);
+       mvwaddnwstr(m_PaddedWin, y, 0, wdisp.c_str(), std::min((int)wdisp.size(), m_PaddedW));
+ 
++      if ((y >= 0) && (y < (int)m_RowHits.size()))
++      {
++        m_RowHits[y].msgOffset = currentMsgOffset;
++        m_RowHits[y].isAttachment = isAttachment;
++        m_RowHits[y].isLink = (!isAttachment && !isReaction &&
++                               ((wline->find(L"http://") != std::wstring::npos) ||
++                                (wline->find(L"https://") != std::wstring::npos)));
++      }
++
+       if (isAttachment)
+       {
+         wattroff(m_PaddedWin, attributeText | colorPairTextAttachment);
+@@ -422,6 +433,13 @@ void UiHistoryView::Draw()
+     std::wstring wdisp = StrUtil::TrimPadWString(wheader, m_PaddedW);
+     mvwaddnwstr(m_PaddedWin, y, 0, wdisp.c_str(), std::min((int)wdisp.size(), m_PaddedW));
+ 
++    if ((y >= 0) && (y < (int)m_RowHits.size()))
++    {
++      m_RowHits[y].msgOffset = currentMsgOffset;
++      m_RowHits[y].isAttachment = false;
++      m_RowHits[y].isLink = false;
++    }
++
+     wattroff(m_PaddedWin, attributeName | colorPairName);
+ 
+     ++m_HistoryShowCount;
+@@ -440,3 +458,19 @@ int UiHistoryView::GetHistoryShowCount()
+ {
+   return m_HistoryShowCount;
+ }
++
++bool UiHistoryView::GetHitAtY(int p_ScreenY, int& p_MsgOffset, bool& p_IsAttachment, bool& p_IsLink) const
++{
++  if (!m_Enabled) return false;
++
++  int row = p_ScreenY - (m_Y + 1);
++  if ((row >= 0) && (row < (int)m_RowHits.size()) && (m_RowHits[row].msgOffset >= 0))
++  {
++    p_MsgOffset = m_RowHits[row].msgOffset;
++    p_IsAttachment = m_RowHits[row].isAttachment;
++    p_IsLink = m_RowHits[row].isLink;
++    return true;
++  }
++
++  return false;
++}
+diff --git a/src/uihistoryview.h b/src/uihistoryview.h
+index ce5934c..ee2d092 100644
+--- a/src/uihistoryview.h
++++ b/src/uihistoryview.h
+@@ -8,17 +8,26 @@
+ #pragma once
+ 
+ #include <string>
++#include <vector>
+ 
+ #include "uiviewbase.h"
+ 
+ class UiHistoryView : public UiViewBase
+ {
+ public:
++  struct HistoryRowHit
++  {
++    int msgOffset = -1;
++    bool isAttachment = false;
++    bool isLink = false;
++  };
++
+   UiHistoryView(const UiViewParams& p_Params);
+   virtual ~UiHistoryView();
+ 
+   virtual void Draw();
+   int GetHistoryShowCount();
++  bool GetHitAtY(int p_ScreenY, int& p_MsgOffset, bool& p_IsAttachment, bool& p_IsLink) const;
+ 
+ private:
+   std::string GetTimeString(int64_t p_TimeSent);
+@@ -28,4 +37,5 @@ private:
+   int m_PaddedH = 0;
+   int m_PaddedW = 0;
+   int m_HistoryShowCount = 0;
++  std::vector<HistoryRowHit> m_RowHits;
+ };
+diff --git a/src/uilistdialog.cpp b/src/uilistdialog.cpp
+index baf13d6..bffc5b0 100644
+--- a/src/uilistdialog.cpp
++++ b/src/uilistdialog.cpp
+@@ -79,9 +79,71 @@ void UiListDialog::KeyHandler(wint_t p_Key)
+   static wint_t keyTerminalFocusIn = UiKeyConfig::GetKey("terminal_focus_in");
+   static wint_t keyTerminalFocusOut = UiKeyConfig::GetKey("terminal_focus_out");
+   static wint_t keyTerminalResize = UiKeyConfig::GetKey("terminal_resize");
++  static wint_t keyMouse = UiKeyConfig::GetKeyCode("KEY_MOUSE");
+ 
+   bool isDirty = true;
+-  if (p_Key == keyTerminalResize)
++  if (p_Key == keyMouse)
++  {
++    MEVENT mevent;
++    if (getmouse(&mevent) != OK) return;
++
++    const bool isLeft = (mevent.bstate & (BUTTON1_PRESSED | BUTTON1_CLICKED | BUTTON1_DOUBLE_CLICKED)) != 0;
++    const bool isWheelUp = (mevent.bstate & BUTTON4_PRESSED) != 0;
++#ifdef BUTTON5_PRESSED
++    const bool isWheelDown = (mevent.bstate & BUTTON5_PRESSED) != 0;
++#else
++    const bool isWheelDown = false;
++#endif
++
++    if (isWheelUp)
++    {
++      m_Index -= 3;
++    }
++    else if (isWheelDown)
++    {
++      m_Index += 3;
++    }
++    else if (isLeft)
++    {
++      std::string helpFunc = m_Model->GetHelpFuncAt(mevent.x, mevent.y);
++      if (!helpFunc.empty())
++      {
++        int mapped = UiKeyConfig::GetKey(helpFunc);
++        if (mapped > 0)
++        {
++          KeyHandler(static_cast<wint_t>(mapped));
++        }
++        return;
++      }
++
++      if ((mevent.x >= m_X) && (mevent.x < (m_X + m_W)) &&
++          (mevent.y >= m_Y) && (mevent.y < (m_Y + m_H)))
++      {
++        int offset = NumUtil::Bound(0, (m_Index - (m_H / 2)), std::max(0, ((int)m_Items.size() - m_H)));
++        int clickedIdx = offset + (mevent.y - m_Y);
++        if ((clickedIdx >= 0) && (clickedIdx < (int)m_Items.size()))
++        {
++          m_Index = clickedIdx;
++          OnSelect();
++        }
++      }
++      else if ((mevent.x < (m_X - 2)) || (mevent.x >= (m_X + m_W + 2)) ||
++               (mevent.y < (m_Y - 1)) || (mevent.y >= (m_Y + m_H + 1)))
++      {
++        m_Result = false;
++        m_Running = false;
++      }
++      else
++      {
++        isDirty = false;
++      }
++    }
++    else
++    {
++      isDirty = false;
++    }
++  }
++  else if (p_Key == keyTerminalResize)
+   {
+     Cleanup();
+     m_Model->SetHelpOffset(0);
+diff --git a/src/uilistview.cpp b/src/uilistview.cpp
+index e3a9160..23fb78b 100644
+--- a/src/uilistview.cpp
++++ b/src/uilistview.cpp
+@@ -71,6 +71,7 @@ void UiListView::Draw()
+   werase(m_PaddedWin);
+   wbkgd(m_PaddedWin, attribute | colorPair | ' ');
+   wattron(m_PaddedWin, attribute | colorPair);
++  m_RowChatIndices.assign(std::max(m_PaddedH, 0), -1);
+ 
+   if (!names.empty())
+   {
+@@ -87,6 +88,10 @@ void UiListView::Draw()
+       }
+ 
+       int y = i - offset;
++      if ((y >= 0) && (y < (int)m_RowChatIndices.size()))
++      {
++        m_RowChatIndices[y] = i;
++      }
+       std::string name = names[i];
+       if (!emojiEnabled)
+       {
+@@ -123,3 +128,16 @@ void UiListView::Draw()
+   wattroff(m_PaddedWin, attribute | colorPair);
+   wrefresh(m_PaddedWin);
+ }
++
++int UiListView::GetChatIndexAtY(int p_ScreenY) const
++{
++  if (!m_Enabled) return -1;
++
++  int row = p_ScreenY - (m_Y + 1);
++  if ((row >= 0) && (row < (int)m_RowChatIndices.size()))
++  {
++    return m_RowChatIndices[row];
++  }
++
++  return -1;
++}
+diff --git a/src/uilistview.h b/src/uilistview.h
+index e00eeae..ac2bdae 100644
+--- a/src/uilistview.h
++++ b/src/uilistview.h
+@@ -7,6 +7,8 @@
+ 
+ #pragma once
+ 
++#include <vector>
++
+ #include <ncurses.h>
+ 
+ #include "uiviewbase.h"
+@@ -18,9 +20,11 @@ public:
+   virtual ~UiListView();
+ 
+   virtual void Draw();
++  int GetChatIndexAtY(int p_ScreenY) const;
+ 
+ private:
+   WINDOW* m_PaddedWin = nullptr;
+   int m_PaddedH = 0;
+   int m_PaddedW = 0;
++  std::vector<int> m_RowChatIndices;
+ };
+diff --git a/src/uimessagedialog.cpp b/src/uimessagedialog.cpp
+index f5af738..833f607 100644
+--- a/src/uimessagedialog.cpp
++++ b/src/uimessagedialog.cpp
+@@ -54,9 +54,63 @@ void UiMessageDialog::KeyHandler(wint_t p_Key)
+   static wint_t keyTerminalFocusIn = UiKeyConfig::GetKey("terminal_focus_in");
+   static wint_t keyTerminalFocusOut = UiKeyConfig::GetKey("terminal_focus_out");
+   static wint_t keyTerminalResize = UiKeyConfig::GetKey("terminal_resize");
++  static wint_t keyMouse = UiKeyConfig::GetKeyCode("KEY_MOUSE");
+ 
+   bool isDirty = true;
+-  if (p_Key == keyTerminalResize)
++  if (p_Key == keyMouse)
++  {
++    MEVENT mevent;
++    if (getmouse(&mevent) != OK) return;
++
++    const bool isLeft = (mevent.bstate & (BUTTON1_PRESSED | BUTTON1_CLICKED | BUTTON1_DOUBLE_CLICKED)) != 0;
++    if (isLeft)
++    {
++      std::string helpFunc = m_Model->GetHelpFuncAt(mevent.x, mevent.y);
++      if (!helpFunc.empty())
++      {
++        int mapped = UiKeyConfig::GetKey(helpFunc);
++        if (mapped > 0)
++        {
++          KeyHandler(static_cast<wint_t>(mapped));
++        }
++        return;
++      }
++
++      if ((m_BtnY >= 0) && (mevent.y == (m_Y + m_BtnY)))
++      {
++        int relX = mevent.x - m_X;
++        if ((relX >= m_OkXStart) && (relX < m_OkXEnd))
++        {
++          m_Result = true;
++          m_Running = false;
++        }
++        else if ((relX >= m_CancelXStart) && (relX < m_CancelXEnd))
++        {
++          m_Result = false;
++          m_Running = false;
++        }
++        else
++        {
++          isDirty = false;
++        }
++      }
++      else if ((mevent.x < (m_X - 2)) || (mevent.x >= (m_X + m_W + 2)) ||
++               (mevent.y < (m_Y - 1)) || (mevent.y >= (m_Y + m_H + 1)))
++      {
++        m_Result = false;
++        m_Running = false;
++      }
++      else
++      {
++        isDirty = false;
++      }
++    }
++    else
++    {
++      isDirty = false;
++    }
++  }
++  else if (p_Key == keyTerminalResize)
+   {
+     Cleanup();
+     m_Model->SetHelpOffset(0);
+@@ -117,7 +171,7 @@ void UiMessageDialog::Draw()
+   std::vector<std::wstring> wlines;
+   wlines = StrUtil::WordWrap(StrUtil::ToWString(m_Message), m_W, false, false, false, 2);
+ 
+-  for (int i = 0; i < std::min(m_H - 1, (int)wlines.size()); ++i)
++  for (int i = 0; i < std::min(m_H - 2, (int)wlines.size()); ++i)
+   {
+     const std::wstring& wdisp = wlines.at(i);
+     int w = std::min((int)wdisp.size(), m_W);
+@@ -125,6 +179,30 @@ void UiMessageDialog::Draw()
+     mvwaddnwstr(m_Win, i + 1, x, wdisp.c_str(), w);
+   }
+ 
++  m_BtnY = -1;
++  if (m_H >= 2)
++  {
++    const std::wstring okBtn = L"[ OK ]";
++    const std::wstring cancelBtn = L"[ Cancelar ]";
++    const int okW = StrUtil::WStringWidth(okBtn);
++    const int cancelW = StrUtil::WStringWidth(cancelBtn);
++    const int gap = 3;
++    const int totalW = okW + gap + cancelW;
++    if (m_W >= totalW)
++    {
++      m_BtnY = m_H - 1;
++      m_OkXStart = (m_W - totalW) / 2;
++      m_OkXEnd = m_OkXStart + okW;
++      m_CancelXStart = m_OkXEnd + gap;
++      m_CancelXEnd = m_CancelXStart + cancelW;
++
++      wattron(m_Win, A_BOLD);
++      mvwaddnwstr(m_Win, m_BtnY, m_OkXStart, okBtn.c_str(), okBtn.size());
++      wattroff(m_Win, A_BOLD);
++      mvwaddnwstr(m_Win, m_BtnY, m_CancelXStart, cancelBtn.c_str(), cancelBtn.size());
++    }
++  }
++
+   wattroff(m_Win, attribute | colorPair);
+   wrefresh(m_Win);
+ }
+diff --git a/src/uimessagedialog.h b/src/uimessagedialog.h
+index b799d8b..880ae34 100644
+--- a/src/uimessagedialog.h
++++ b/src/uimessagedialog.h
+@@ -28,4 +28,9 @@ protected:
+   bool m_Running = true;
+   bool m_Result = false;
+   std::string m_Message;
++  int m_BtnY = -1;
++  int m_OkXStart = -1;
++  int m_OkXEnd = -1;
++  int m_CancelXStart = -1;
++  int m_CancelXEnd = -1;
+ };
+diff --git a/src/uimodel.cpp b/src/uimodel.cpp
+index 9a1f960..0a28489 100644
+--- a/src/uimodel.cpp
++++ b/src/uimodel.cpp
+@@ -98,6 +98,16 @@ void UiModel::Impl::TerminalControlPause()
+ void UiModel::Impl::TerminalControlResume()
+ {
+   refresh();
++#ifdef BUTTON5_PRESSED
++  mousemask(BUTTON1_PRESSED | BUTTON1_CLICKED | BUTTON1_DOUBLE_CLICKED |
++            BUTTON3_PRESSED | BUTTON3_CLICKED |
++            BUTTON4_PRESSED | BUTTON5_PRESSED, nullptr);
++#else
++  mousemask(BUTTON1_PRESSED | BUTTON1_CLICKED | BUTTON1_DOUBLE_CLICKED |
++            BUTTON3_PRESSED | BUTTON3_CLICKED |
++            BUTTON4_PRESSED, nullptr);
++#endif
++  mouseinterval(0);
+   printf("\033[?1004h"); // enable terminal focus in/out event
+   fflush(stdout);
+   wint_t key = 0;
+@@ -637,6 +647,139 @@ void UiModel::Impl::OnKeyUnreadChat()
+   }
+ }
+ 
++void UiModel::Impl::SelectChatByIndex(int p_Index)
++{
++  AnyUserKeyInput();
++
++  if (GetEditMessageActive()) return;
++
++  if ((p_Index < 0) || (p_Index >= (int)m_ChatVec.size())) return;
++
++  if (p_Index == m_CurrentChatIndex)
++  {
++    if (GetSelectMessageActive())
++    {
++      SetSelectMessageActive(false);
++      UpdateHistory();
++    }
++    return;
++  }
++
++  m_CurrentChatIndex = p_Index;
++  m_CurrentChat = m_ChatVec.at(m_CurrentChatIndex);
++  OnCurrentChatChanged();
++  SetSelectMessageActive(false);
++}
++
++void UiModel::Impl::SelectMessageByOffset(int p_MsgOffset)
++{
++  AnyUserKeyInput();
++
++  if (GetEditMessageActive()) return;
++  if (!IsCurrentChatSet()) return;
++
++  std::string profileId = m_CurrentChat.first;
++  std::string chatId = m_CurrentChat.second;
++  const int messageCount = static_cast<int>(m_MessageVec[profileId][chatId].size());
++  if (messageCount <= 0) return;
++
++  int& messageOffset = m_MessageOffset[profileId][chatId];
++  messageOffset = NumUtil::Bound(0, p_MsgOffset, messageCount - 1);
++  SetSelectMessageActive(true);
++  RequestMessagesCurrentChat();
++  UpdateHistory();
++}
++
++void UiModel::Impl::ScrollHistory(int p_Delta)
++{
++  AnyUserKeyInput();
++
++  if (GetEditMessageActive()) return;
++  if (!IsCurrentChatSet()) return;
++
++  std::string profileId = m_CurrentChat.first;
++  std::string chatId = m_CurrentChat.second;
++  const int messageCount = static_cast<int>(m_MessageVec[profileId][chatId].size());
++  if (messageCount <= 0) return;
++
++  int& messageOffset = m_MessageOffset[profileId][chatId];
++  int newOffset = NumUtil::Bound(0, messageOffset + p_Delta, messageCount - 1);
++  if (newOffset != messageOffset)
++  {
++    messageOffset = newOffset;
++    if (p_Delta > 0)
++    {
++      RequestMessagesCurrentChat();
++    }
++    UpdateHistory();
++  }
++  else if ((p_Delta < 0) && (messageOffset == 0) && GetSelectMessageActive())
++  {
++    SetSelectMessageActive(false);
++    UpdateHistory();
++  }
++}
++
++void UiModel::Impl::DeselectMessage()
++{
++  AnyUserKeyInput();
++
++  if (GetSelectMessageActive())
++  {
++    SetSelectMessageActive(false);
++    UpdateHistory();
++  }
++}
++
++void UiModel::Impl::SetEntryPosByClick(int p_X, int p_Y)
++{
++  AnyUserKeyInput();
++
++  if (!IsCurrentChatSet()) return;
++
++  std::string profileId = m_CurrentChat.first;
++  std::string chatId = m_CurrentChat.second;
++  const std::wstring& entryStr = m_EntryStr[profileId][chatId];
++  int& entryPos = m_EntryPos[profileId][chatId];
++  entryPos = NumUtil::Bound(0, m_View->GetEntryPosAt(p_X, p_Y, entryStr), static_cast<int>(entryStr.size()));
++  UpdateEntry();
++}
++
++std::string UiModel::Impl::GetHelpFuncAt(int p_X, int p_Y)
++{
++  return m_View ? m_View->GetHelpFuncAt(p_X, p_Y) : "";
++}
++
++std::string UiModel::Impl::GetStatusActionAt(int p_X, int p_Y)
++{
++  return m_View ? m_View->GetStatusActionAt(p_X, p_Y) : "";
++}
++
++bool UiModel::Impl::IsInListView(int p_X, int p_Y)
++{
++  return m_View ? m_View->IsInListView(p_X, p_Y) : false;
++}
++
++int UiModel::Impl::GetListChatIndexAt(int p_X, int p_Y)
++{
++  return m_View ? m_View->GetListChatIndexAt(p_X, p_Y) : -1;
++}
++
++bool UiModel::Impl::IsInHistoryView(int p_X, int p_Y)
++{
++  return m_View ? m_View->IsInHistoryView(p_X, p_Y) : false;
++}
++
++bool UiModel::Impl::GetHistoryHitAt(int p_X, int p_Y, int& p_MsgOffset, bool& p_IsAttachment, bool& p_IsLink)
++{
++  return m_View ? m_View->GetHistoryHitAt(p_X, p_Y, p_MsgOffset, p_IsAttachment, p_IsLink) : false;
++}
++
++bool UiModel::Impl::IsInEntryView(int p_X, int p_Y)
++{
++  return m_View ? m_View->IsInEntryView(p_X, p_Y) : false;
++}
++
+ void UiModel::Impl::OnKeyPrevPage()
+ {
+   AnyUserKeyInput();
+@@ -3169,6 +3312,7 @@ void UiModel::Impl::SetSelectMessageActive(bool p_SelectMessageActive)
+   m_SelectMessageActive = p_SelectMessageActive;
+   SetHelpOffset(0);
+   UpdateHelp();
++  UpdateStatus();
+ }
+ 
+ bool UiModel::Impl::GetListDialogActive()
+@@ -3222,6 +3366,7 @@ void UiModel::Impl::SetEditMessageActive(bool p_EditMessageActive)
+ 
+   SetHelpOffset(0);
+   UpdateHelp();
++  UpdateStatus();
+ }
+ 
+ bool UiModel::Impl::GetFindMessageActive()
+@@ -4728,8 +4873,13 @@ void UiModel::KeyHandler(wint_t p_Key)
+ 
+   static wint_t keyAutoCompose = UiKeyConfig::GetKey("auto_compose");
+   static wint_t keySelectMention = UiKeyConfig::GetKey("select_mention");
++  static wint_t keyMouse = UiKeyConfig::GetKeyCode("KEY_MOUSE");
+ 
+-  if (p_Key == keyTerminalResize)
++  if (p_Key == keyMouse)
++  {
++    OnKeyMouse();
++  }
++  else if (p_Key == keyTerminalResize)
+   {
+     std::unique_lock<owned_mutex> lock(m_ModelMutex);
+     GetImpl().TerminalResize();
+@@ -5101,6 +5251,136 @@ void UiModel::SetHelpOffset(int p_HelpOffset)
+   GetImpl().SetHelpOffset(p_HelpOffset);
+ }
+ 
++std::string UiModel::GetHelpFuncAt(int p_X, int p_Y)
++{
++  std::unique_lock<owned_mutex> lock(m_ModelMutex);
++  return GetImpl().GetHelpFuncAt(p_X, p_Y);
++}
++
++void UiModel::OnKeyMouse()
++{
++  MEVENT mevent;
++  if (getmouse(&mevent) != OK) return;
++
++  const bool isLeft = (mevent.bstate & (BUTTON1_PRESSED | BUTTON1_CLICKED | BUTTON1_DOUBLE_CLICKED)) != 0;
++  const bool isRight = (mevent.bstate & (BUTTON3_PRESSED | BUTTON3_CLICKED)) != 0;
++  const bool isWheelUp = (mevent.bstate & BUTTON4_PRESSED) != 0;
++#ifdef BUTTON5_PRESSED
++  const bool isWheelDown = (mevent.bstate & BUTTON5_PRESSED) != 0;
++#else
++  const bool isWheelDown = false;
++#endif
++
++  wint_t dispatchKey = 0;
++
++  {
++    std::unique_lock<owned_mutex> lock(m_ModelMutex);
++    Impl& impl = GetImpl();
++
++    if (isWheelUp || isWheelDown)
++    {
++      if (impl.IsInListView(mevent.x, mevent.y))
++      {
++        if (isWheelUp)
++        {
++          impl.OnKeyPrevChat();
++        }
++        else
++        {
++          impl.OnKeyNextChat();
++        }
++      }
++      else if (impl.IsInHistoryView(mevent.x, mevent.y))
++      {
++        impl.ScrollHistory(isWheelUp ? 3 : -3);
++      }
++      return;
++    }
++
++    if (isRight)
++    {
++      if (impl.IsInHistoryView(mevent.x, mevent.y))
++      {
++        impl.DeselectMessage();
++      }
++      return;
++    }
++
++    if (!isLeft) return;
++
++    std::string helpFunc = impl.GetHelpFuncAt(mevent.x, mevent.y);
++    if (!helpFunc.empty())
++    {
++      int k = UiKeyConfig::GetKey(helpFunc);
++      if (k > 0)
++      {
++        dispatchKey = static_cast<wint_t>(k);
++      }
++    }
++    else
++    {
++      std::string statusAction = impl.GetStatusActionAt(mevent.x, mevent.y);
++      if (!statusAction.empty())
++      {
++        if (statusAction == "deselect_msg")
++        {
++          impl.DeselectMessage();
++        }
++        else
++        {
++          int k = UiKeyConfig::GetKey(statusAction);
++          if (k > 0)
++          {
++            dispatchKey = static_cast<wint_t>(k);
++          }
++        }
++      }
++      else if (impl.IsInListView(mevent.x, mevent.y))
++      {
++        int chatIdx = impl.GetListChatIndexAt(mevent.x, mevent.y);
++        if (chatIdx >= 0)
++        {
++          impl.SelectChatByIndex(chatIdx);
++        }
++      }
++      else if (impl.IsInHistoryView(mevent.x, mevent.y))
++      {
++        int msgOffset = -1;
++        bool isAttachment = false;
++        bool isLink = false;
++        if (impl.GetHistoryHitAt(mevent.x, mevent.y, msgOffset, isAttachment, isLink))
++        {
++          const auto& curChat = impl.GetCurrentChat();
++          const bool alreadySelected = impl.GetSelectMessageActive() &&
++                                       (impl.GetMessageOffset(curChat.first, curChat.second) == msgOffset);
++          impl.SelectMessageByOffset(msgOffset);
++          if (alreadySelected && isAttachment)
++          {
++            impl.OnKeyOpenAttachment();
++          }
++          else if (alreadySelected && isLink)
++          {
++            impl.OnKeyOpenLink();
++          }
++        }
++        else
++        {
++          impl.DeselectMessage();
++        }
++      }
++      else if (impl.IsInEntryView(mevent.x, mevent.y))
++      {
++        impl.SetEntryPosByClick(mevent.x, mevent.y);
++      }
++    }
++  }
++
++  if (dispatchKey != 0)
++  {
++    KeyHandler(dispatchKey);
++  }
++}
++
+ void UiModel::SetMessageDialogActive(bool p_MessageDialogActive)
+ {
+   std::unique_lock<owned_mutex> lock(m_ModelMutex);
+diff --git a/src/uimodel.h b/src/uimodel.h
+index 8031459..3d8ca37 100644
+--- a/src/uimodel.h
++++ b/src/uimodel.h
+@@ -49,6 +49,18 @@ private:
+     void OnKeyNextChat();
+     void OnKeyPrevChat();
+     void OnKeyUnreadChat();
++    void SelectChatByIndex(int p_Index);
++    void SelectMessageByOffset(int p_MsgOffset);
++    void ScrollHistory(int p_Delta);
++    void DeselectMessage();
++    void SetEntryPosByClick(int p_X, int p_Y);
++    std::string GetHelpFuncAt(int p_X, int p_Y);
++    std::string GetStatusActionAt(int p_X, int p_Y);
++    bool IsInListView(int p_X, int p_Y);
++    int GetListChatIndexAt(int p_X, int p_Y);
++    bool IsInHistoryView(int p_X, int p_Y);
++    bool GetHistoryHitAt(int p_X, int p_Y, int& p_MsgOffset, bool& p_IsAttachment, bool& p_IsLink);
++    bool IsInEntryView(int p_X, int p_Y);
+     void OnKeyPrevPage();
+     void OnKeyNextPage();
+     bool OnKeyHomeFetchCache();
+@@ -351,6 +363,7 @@ public:
+   bool GetEmojiEnabled();
+   int GetHelpOffset();
+   void SetHelpOffset(int p_HelpOffset);
++  std::string GetHelpFuncAt(int p_X, int p_Y);
+   void SetMessageDialogActive(bool p_MessageDialogActive);
+   void SetListDialogActive(bool p_ListDialogActive);
+   void SetFileListDialogActive(bool p_FileListDialogActive);
+@@ -433,6 +446,7 @@ private:
+   void OnKeyCut();
+   void OnKeyCopy();
+   void OnKeyPaste();
++  void OnKeyMouse();
+ 
+ private:
+   Impl m_Impl;
+diff --git a/src/uistatusview.cpp b/src/uistatusview.cpp
+index 4ffaa59..c52f4bd 100644
+--- a/src/uistatusview.cpp
++++ b/src/uistatusview.cpp
+@@ -90,8 +90,78 @@ void UiStatusView::Draw()
+     wstatus = StrUtil::TrimPadWString(wstatus, m_W);
+   }
+ 
+-  mvwaddnwstr(m_Win, 0, 0, wstatus.c_str(), wstatus.size());
++  m_Buttons.clear();
++  struct BtnDef { std::wstring label; std::string action; bool primary; };
++  std::vector<BtnDef> btnDefs;
++  if (m_Model->GetEditMessageActiveLocked())
++  {
++    btnDefs.push_back({ L"[Cancelar]", "cancel", false });
++    btnDefs.push_back({ L"[Salvar]", "send_msg", true });
++  }
++  else if (m_Model->GetSelectMessageActiveLocked())
++  {
++    btnDefs.push_back({ L"[Desmarcar]", "deselect_msg", false });
++    btnDefs.push_back({ L"[Emoji]", "select_emoji", false });
++    btnDefs.push_back({ L"[Anexo]", "transfer", false });
++    btnDefs.push_back({ L"[Responder]", "send_msg", true });
++  }
++  else
++  {
++    btnDefs.push_back({ L"[Emoji]", "select_emoji", false });
++    btnDefs.push_back({ L"[Anexo]", "transfer", false });
++    btnDefs.push_back({ L"[Enviar]", "send_msg", true });
++  }
++
++  int totalBtnW = 1; // trailing space
++  for (size_t i = 0; i < btnDefs.size(); ++i)
++  {
++    totalBtnW += StrUtil::WStringWidth(btnDefs[i].label) + 1;
++  }
++
++  if (m_W > totalBtnW + 8)
++  {
++    const int leftW = m_W - totalBtnW;
++    std::wstring leftStatus = StrUtil::TrimPadWString(wstatus, leftW);
++    mvwaddnwstr(m_Win, 0, 0, leftStatus.c_str(), leftStatus.size());
++
++    int curX = leftW;
++    for (const auto& btn : btnDefs)
++    {
++      curX += 1; // leading space before button
++      int bw = StrUtil::WStringWidth(btn.label);
++      if (btn.primary)
++      {
++        wattron(m_Win, A_BOLD);
++      }
++      mvwaddnwstr(m_Win, 0, curX, btn.label.c_str(), btn.label.size());
++      if (btn.primary)
++      {
++        wattroff(m_Win, A_BOLD);
++      }
++      m_Buttons.push_back({ curX, curX + bw, btn.action });
++      curX += bw;
++    }
++  }
++  else
++  {
++    mvwaddnwstr(m_Win, 0, 0, wstatus.c_str(), wstatus.size());
++  }
+ 
+   wattroff(m_Win, attribute | colorPair);
+   wrefresh(m_Win);
+ }
++
++std::string UiStatusView::GetActionAtX(int p_X) const
++{
++  if (!m_Enabled) return "";
++
++  for (const auto& btn : m_Buttons)
++  {
++    if ((p_X >= btn.xStart) && (p_X < btn.xEnd))
++    {
++      return btn.action;
++    }
++  }
++
++  return "";
++}
+diff --git a/src/uistatusview.h b/src/uistatusview.h
+index a913766..807d5f9 100644
+--- a/src/uistatusview.h
++++ b/src/uistatusview.h
+@@ -7,12 +7,26 @@
+ 
+ #pragma once
+ 
++#include <string>
++#include <vector>
++
+ #include "uiviewbase.h"
+ 
+ class UiStatusView : public UiViewBase
+ {
+ public:
++  struct StatusButton
++  {
++    int xStart = 0;
++    int xEnd = 0;
++    std::string action;
++  };
++
+   UiStatusView(const UiViewParams& p_Params);
+ 
+   virtual void Draw();
++  std::string GetActionAtX(int p_X) const;
++
++private:
++  std::vector<StatusButton> m_Buttons;
+ };
+diff --git a/src/uitextinputdialog.cpp b/src/uitextinputdialog.cpp
+index bc84e02..8c8fe86 100644
+--- a/src/uitextinputdialog.cpp
++++ b/src/uitextinputdialog.cpp
+@@ -56,9 +56,45 @@ void UiTextInputDialog::KeyHandler(wint_t p_Key)
+   static wint_t keyTerminalFocusIn = UiKeyConfig::GetKey("terminal_focus_in");
+   static wint_t keyTerminalFocusOut = UiKeyConfig::GetKey("terminal_focus_out");
+   static wint_t keyTerminalResize = UiKeyConfig::GetKey("terminal_resize");
++  static wint_t keyMouse = UiKeyConfig::GetKeyCode("KEY_MOUSE");
+ 
+   bool isDirty = true;
+-  if (p_Key == keyTerminalResize)
++  if (p_Key == keyMouse)
++  {
++    MEVENT mevent;
++    if (getmouse(&mevent) != OK) return;
++
++    const bool isLeft = (mevent.bstate & (BUTTON1_PRESSED | BUTTON1_CLICKED | BUTTON1_DOUBLE_CLICKED)) != 0;
++    if (isLeft)
++    {
++      std::string helpFunc = m_Model->GetHelpFuncAt(mevent.x, mevent.y);
++      if (!helpFunc.empty())
++      {
++        int mapped = UiKeyConfig::GetKey(helpFunc);
++        if (mapped > 0)
++        {
++          KeyHandler(static_cast<wint_t>(mapped));
++        }
++        return;
++      }
++
++      if ((mevent.x < (m_X - 2)) || (mevent.x >= (m_X + m_W + 2)) ||
++          (mevent.y < (m_Y - 1)) || (mevent.y >= (m_Y + m_H + 1)))
++      {
++        m_Result = false;
++        m_Running = false;
++      }
++      else
++      {
++        isDirty = false;
++      }
++    }
++    else
++    {
++      isDirty = false;
++    }
++  }
++  else if (p_Key == keyTerminalResize)
+   {
+     Cleanup();
+     m_Model->SetHelpOffset(0);
+diff --git a/src/uiview.cpp b/src/uiview.cpp
+index 786c010..f634b50 100644
+--- a/src/uiview.cpp
++++ b/src/uiview.cpp
+@@ -235,3 +235,64 @@ void UiView::IncreaseListWidth()
+     ++m_ListWidth;
+   }
+ }
++
++std::string UiView::GetHelpFuncAt(int p_X, int p_Y)
++{
++  if (!m_UiHelpView || !m_HelpEnabled) return "";
++  if ((p_Y >= m_UiHelpView->Y()) && (p_Y < (m_UiHelpView->Y() + m_UiHelpView->H())) &&
++      (p_X >= m_UiHelpView->X()) && (p_X < (m_UiHelpView->X() + m_UiHelpView->W())))
++  {
++    return m_UiHelpView->GetFuncAtX(p_X - m_UiHelpView->X());
++  }
++  return "";
++}
++
++std::string UiView::GetStatusActionAt(int p_X, int p_Y)
++{
++  if (!m_UiStatusView || !m_StatusEnabled) return "";
++  if ((p_Y >= m_UiStatusView->Y()) && (p_Y < (m_UiStatusView->Y() + m_UiStatusView->H())) &&
++      (p_X >= m_UiStatusView->X()) && (p_X < (m_UiStatusView->X() + m_UiStatusView->W())))
++  {
++    return m_UiStatusView->GetActionAtX(p_X - m_UiStatusView->X());
++  }
++  return "";
++}
++
++bool UiView::IsInListView(int p_X, int p_Y)
++{
++  if (!m_UiListView || !m_ListEnabled) return false;
++  return (p_X >= m_UiListView->X()) && (p_X < (m_UiListView->X() + m_UiListView->W())) &&
++         (p_Y >= m_UiListView->Y()) && (p_Y < (m_UiListView->Y() + m_UiListView->H()));
++}
++
++int UiView::GetListChatIndexAt(int p_X, int p_Y)
++{
++  if (!IsInListView(p_X, p_Y)) return -1;
++  return m_UiListView->GetChatIndexAtY(p_Y);
++}
++
++bool UiView::IsInHistoryView(int p_X, int p_Y)
++{
++  if (!m_UiHistoryView || !m_HistoryEnabled) return false;
++  return (p_X >= m_UiHistoryView->X()) && (p_X < (m_UiHistoryView->X() + m_UiHistoryView->W())) &&
++         (p_Y >= m_UiHistoryView->Y()) && (p_Y < (m_UiHistoryView->Y() + m_UiHistoryView->H()));
++}
++
++bool UiView::GetHistoryHitAt(int p_X, int p_Y, int& p_MsgOffset, bool& p_IsAttachment, bool& p_IsLink)
++{
++  if (!IsInHistoryView(p_X, p_Y)) return false;
++  return m_UiHistoryView->GetHitAtY(p_Y, p_MsgOffset, p_IsAttachment, p_IsLink);
++}
++
++bool UiView::IsInEntryView(int p_X, int p_Y)
++{
++  if (!m_UiEntryView || !m_EntryEnabled) return false;
++  return (p_X >= m_UiEntryView->X()) && (p_X < (m_UiEntryView->X() + m_UiEntryView->W())) &&
++         (p_Y >= m_UiEntryView->Y()) && (p_Y < (m_UiEntryView->Y() + m_UiEntryView->H()));
++}
++
++int UiView::GetEntryPosAt(int p_X, int p_Y, const std::wstring& p_Input)
++{
++  if (!IsInEntryView(p_X, p_Y)) return static_cast<int>(p_Input.size());
++  return m_UiEntryView->GetEntryPosAt(p_X, p_Y, p_Input);
++}
+diff --git a/src/uiview.h b/src/uiview.h
+index 4907e30..f13e4bf 100644
+--- a/src/uiview.h
++++ b/src/uiview.h
+@@ -8,6 +8,7 @@
+ #pragma once
+ 
+ #include <memory>
++#include <string>
+ 
+ class UiEntryView;
+ class UiHelpView;
+@@ -47,6 +48,15 @@ public:
+   void DecreaseListWidth();
+   void IncreaseListWidth();
+ 
++  std::string GetHelpFuncAt(int p_X, int p_Y);
++  std::string GetStatusActionAt(int p_X, int p_Y);
++  bool IsInListView(int p_X, int p_Y);
++  int GetListChatIndexAt(int p_X, int p_Y);
++  bool IsInHistoryView(int p_X, int p_Y);
++  bool GetHistoryHitAt(int p_X, int p_Y, int& p_MsgOffset, bool& p_IsAttachment, bool& p_IsLink);
++  bool IsInEntryView(int p_X, int p_Y);
++  int GetEntryPosAt(int p_X, int p_Y, const std::wstring& p_Input);
++
+ protected:
+   void Init();
+   void Draw();
